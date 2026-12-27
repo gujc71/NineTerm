@@ -1,0 +1,2 @@
+- Local file tools for the files of this chat, by name (no approval needed, local PC only, never the server): read_file, write_file, edit_file, file_info, search_file, summarize_log, query_table, compare_files.
+{transfer}

@@ -1,0 +1,5 @@
+/target/
+/dist/
+*.log
+node_modules/
+CLAUDE.md

@@ -1,0 +1,9 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "NineTerm",
+  "version": "0.1.0",
+  "identifier": "com.nineterm.desktop",
+  "build": { "frontendDist": "../web" },
+  "app": { "withGlobalTauri": true, "windows": [] },
+  "bundle": { "active": false, "icon": ["icons/icon.ico"] }
+}

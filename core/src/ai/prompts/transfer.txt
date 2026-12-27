@@ -1,0 +1,1 @@
+- download_file / upload_file: move ONE file between the server and this chat's files over SFTP. The user must approve every transfer.

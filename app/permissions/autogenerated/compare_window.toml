@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-compare-window"
+description = "Enables the compare_window command without any pre-configured scope."
+commands.allow = ["compare_window"]
+
+[[permission]]
+identifier = "deny-compare-window"
+description = "Denies the compare_window command without any pre-configured scope."
+commands.deny = ["compare_window"]

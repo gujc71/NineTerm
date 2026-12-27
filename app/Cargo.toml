@@ -1,0 +1,25 @@
+[package]
+name = "nineterm"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "NineTerm"
+
+[[bin]]
+name = "NineTerm"
+path = "src/main.rs"
+
+[dependencies]
+async-trait = "0.1.92"
+log = "0.4.35"
+nineterm-core = { path = "../core" }
+rfd = "0.18.0"
+serde_json = "1.0.157"
+tauri = { version = "2.13.1", features = ["custom-protocol", "devtools"] }
+# Tauri가 이미 쓰는 것과 같은 버전. 탐색기에서 끌어다 놓은 파일의 경로를 읽는 데만 쓴다
+webview2-com = "0.39.1"
+windows-core = "0.62.2"
+windows-sys = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_System_LibraryLoader", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+
+[build-dependencies]
+tauri-build = "2.8.1"

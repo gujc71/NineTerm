@@ -1,0 +1,13 @@
+[workspace]
+resolver = "2"
+members = ["core", "app", "xtask"]
+default-members = ["core", "app"]
+
+[profile.release]
+strip = true
+lto = "thin"
+
+# 분석(정규식, SQLite)과 암호화는 개발 빌드에서도 느리지 않게 한다
+[profile.dev.package."*"]
+opt-level = 1
+debug = false

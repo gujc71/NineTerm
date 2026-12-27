@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<!-- 비교 창(새 윈도우). 왼쪽 내 PC(기준), 오른쪽 서버. 스크립트와 코어 호출 권한이 없으며 app.js가 이 문서를 직접 그린다. -->
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>내 PC와 서버 비교</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="cmp-page">
+<div id="cmp-page">
+  <p class="hint mono" id="cmp-where"></p>
+  <div class="cmp-bar">
+    <span id="cmp-count" role="status"></span>
+    <button type="button" id="cmp-stop" hidden>비교 멈추기</button>
+    <span id="cmp-note" class="hint"></span>
+    <span class="spacer"></span>
+    <strong id="cmp-rules" title="무시한 차이는 다른 줄로 세지 않습니다. [비교 옵션]에서 바꿉니다."></strong>
+    <button type="button" id="cmp-again" title="폴더를 다시 훑고 모두 다시 비교합니다 (Shift+F5)">모두 다시 비교</button>
+    <button type="button" id="cmp-opts-open" aria-expanded="false" aria-controls="cmp-opts">비교 옵션</button>
+  </div>
+  <div id="cmp-opts" hidden>
+    <fieldset>
+      <legend>무시할 차이</legend>
+      <label class="inline">공백 <select id="cmpo-ws"><option value="0">구분함</option><option value="1">개수와 줄 끝 공백 무시</option><option value="2">모두 무시</option></select></label>
+      <label class="inline"><input type="checkbox" id="cmpo-case"> 대소문자</label>
+      <label class="inline"><input type="checkbox" id="cmpo-blank"> 빈 줄</label>
+      <label class="inline" title="정규식에 맞는 글자는 없는 것으로 보고 비교합니다. 예: #.*$ 는 주석을 무시합니다. 무시할 글자만 있는 줄은 한쪽에만 있어도 무시합니다.">무시할 글자(정규식) <input type="text" id="cmpo-skip" class="mono" maxlength="500" spellcheck="false" placeholder="#.*$"></label>
+    </fieldset>
+    <fieldset>
+      <legend>폴더 비교</legend>
+      <label class="inline" title="쉼표로 나눠 적습니다. *와 ?를 쓸 수 있고 대소문자는 구분하지 않습니다.">제외할 이름 <input type="text" id="cmpo-exclude" class="mono" maxlength="500" spellcheck="false" placeholder=".git, node_modules, *.log"></label>
+      <label class="inline" title="크기가 다르면 '다름', 크기와 수정 시각이 같으면 '같음'으로 보고 서버 파일을 읽지 않습니다. 내용이 다른데 같다고 볼 수 있습니다."><input type="checkbox" id="cmpo-quick"> 빠른 비교(크기와 수정 시각)</label>
+      <button type="button" id="cmpo-apply">적용하고 다시 비교</button>
+      <span id="cmpo-error" class="error" role="alert"></span>
+    </fieldset>
+    <fieldset>
+      <legend>보기 (바로 적용)</legend>
+      <label class="inline"><input type="checkbox" id="cmpv-tree"> 폴더별로 묶기</label>
+      <label class="inline"><input type="checkbox" id="cmpv-wrap"> 자동 줄바꿈</label>
+      <label class="inline"><input type="checkbox" id="cmpv-color"> 색으로 구분</label>
+      <label class="inline"><input type="checkbox" id="cmpv-space"> 공백과 줄바꿈 표시</label>
+      <label class="inline"><input type="checkbox" id="cmpv-detail"> 지금 행 자세히</label>
+      <label class="inline">다른 줄 앞뒤로 보일 줄 수 <select id="cmpv-context"><option>0</option><option>1</option><option>3</option><option>5</option><option>10</option><option>25</option></select></label>
+    </fieldset>
+  </div>
+  <div id="cmp-main">
+    <div class="cmp-files">
+      <div class="cmp-filter">
+        <select id="cmp-show" aria-label="보일 파일">
+          <option value="changed">다른 파일만</option><option value="all">모든 파일</option><option value="diff">내용이 다름</option><option value="local">내 PC에만 있음</option><option value="remote">서버에만 있음</option><option value="same">같음</option><option value="other">비교 못 함</option>
+        </select>
+        <select id="cmp-sort" aria-label="정렬">
+          <option value="name">이름순</option><option value="status">상태순</option><option value="size">큰 파일 먼저</option><option value="time">최근 수정 먼저</option>
+        </select>
+        <input type="text" id="cmp-name" placeholder="이름으로 찾기" aria-label="이름으로 찾기" spellcheck="false">
+      </div>
+      <ul id="cmp-list" role="listbox" tabindex="0" aria-label="비교한 파일"></ul>
+    </div>
+    <div id="cmp-files-split" role="separator" aria-orientation="vertical" tabindex="0" aria-label="파일 목록 너비"></div>
+    <div class="cmp-view">
+      <div class="cmp-bar">
+        <strong id="cmp-file" class="mono"></strong>
+        <span class="spacer"></span>
+        <label class="inline"><input type="checkbox" id="cmp-only-lines"> 다른 부분만</label>
+        <span id="cmp-pos" class="hint" role="status"></span>
+        <button type="button" id="cmp-bprev" class="cmp-icon" title="이전 묶음 (이어진 다른 줄 단위로 이동, Alt+↑)" aria-label="이전 묶음"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12l6-6 6 6M6 19l6-6 6 6"/></svg></button>
+        <button type="button" id="cmp-prev" class="cmp-icon" title="이전 행 (앞쪽의 다른 행으로 이동, F7)" aria-label="이전 행"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V5M5.5 11.5L12 5l6.5 6.5"/></svg></button>
+        <button type="button" id="cmp-next" class="cmp-icon" title="다음 행 (뒤쪽의 다른 행으로 이동, F8)" aria-label="다음 행"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v15M5.5 12.5L12 19l6.5-6.5"/></svg></button>
+        <button type="button" id="cmp-bnext" class="cmp-icon" title="다음 묶음 (이어진 다른 줄 단위로 이동, Alt+↓)" aria-label="다음 묶음"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5l6 6 6-6M6 12l6 6 6-6"/></svg></button>
+        <button type="button" id="cmp-find-open" class="cmp-icon" title="찾기 (Ctrl+F), 줄 번호로 이동 (Ctrl+G)" aria-label="찾기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 4a6.5 6.5 0 1 0 0 13a6.5 6.5 0 0 0 0-13M15.5 15.5L20 20"/></svg></button>
+        <button type="button" id="cmp-reload" class="cmp-icon" title="다시 읽기 (두 파일을 다시 읽어 비교합니다, F5)" aria-label="다시 읽기" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 6.3M20 4v7h-7"/></svg></button>
+        <button type="button" id="cmp-clear" title="이 파일에서 고른 줄의 표시를 모두 지웁니다" hidden>표시 모두 취소</button>
+      </div>
+      <div id="cmp-find" class="cmp-bar" role="search" hidden>
+        <input type="text" id="cmp-find-text" placeholder="찾을 글자" aria-label="찾을 글자" spellcheck="false">
+        <label class="inline"><input type="checkbox" id="cmp-find-case"> 대소문자 구분</label>
+        <span id="cmp-find-count" class="hint" role="status"></span>
+        <button type="button" id="cmp-find-prev" class="cmp-icon" title="이전 찾기 (Shift+F3)" aria-label="이전 찾기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg></button>
+        <button type="button" id="cmp-find-next" class="cmp-icon" title="다음 찾기 (F3)" aria-label="다음 찾기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+        <span class="spacer"></span>
+        <select id="cmp-line-side" aria-label="줄 번호의 기준"><option value="l">내 PC</option><option value="r">서버</option></select>
+        <input type="number" id="cmp-line" min="1" placeholder="줄 번호" aria-label="줄 번호" title="줄 번호를 적고 Enter를 누르면 그 줄로 갑니다">
+        <button type="button" id="cmp-find-close" class="cmp-icon" title="닫기 (Esc)" aria-label="닫기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </div>
+      <p id="cmp-error" class="error" role="alert"></p>
+      <p id="cmp-doc-note" class="hint"></p>
+      <div class="cmp-head" id="cmp-head"><span id="cmp-left"></span><div id="cmp-split" role="separator" aria-orientation="vertical" tabindex="0" title="끌어서 양쪽 칸의 너비를 바꿉니다. 더블클릭하면 똑같이 나눕니다." aria-label="양쪽 칸 너비"></div><span id="cmp-right"></span></div>
+      <div class="cmp-pane">
+        <div id="cmp-body" class="code-host" tabindex="0"></div>
+        <div id="cmp-map" title="다른 곳의 위치. 누르면 그곳으로 갑니다" hidden></div>
+      </div>
+      <div id="cmp-hbar" hidden><div></div></div>
+      <div id="cmp-detail" class="code-host" hidden></div>
+      <p class="hint">→를 누르면 그 줄을, ⇒를 누르면 이어진 다른 줄이나 끌어 고른 줄을 내 PC 내용으로 맞춥니다(서버에만 있는 줄은 지움). 저장을 누르기 전에는 서버를 바꾸지 않으며, 저장해도 백업 파일은 만들지 않습니다. 줄에서 오른쪽 클릭하면 복사와 줄 맞추기를 할 수 있습니다.</p>
+    </div>
+  </div>
+  <div class="buttons">
+    <span id="cmp-msg" role="status"></span>
+    <button type="button" id="cmp-save" class="primary" title="Ctrl+S" disabled>서버에 저장</button>
+  </div>
+  <span id="cmp-probe" aria-hidden="true">00000000000000000000</span>
+</div>
+<ul id="cmp-menu" role="menu" hidden></ul>
+
+<div id="cmp-confirm" class="modal" hidden>
+  <div class="dialog danger" role="alertdialog" aria-modal="true" aria-labelledby="cmp-confirm-title" aria-describedby="cmp-confirm-body">
+    <h3 id="cmp-confirm-title"></h3>
+    <div id="cmp-confirm-body" class="dialog-body confirm-body"></div>
+    <div class="buttons">
+      <button type="button" id="cmp-confirm-no">취소</button>
+      <button type="button" id="cmp-confirm-yes" class="danger-btn"></button>
+    </div>
+  </div>
+</div>
+</body>
+</html>

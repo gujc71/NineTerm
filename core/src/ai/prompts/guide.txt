@@ -1,0 +1,6 @@
+
+Server guide written by the user for this connection. Follow it in every step: what it forbids is forbidden for every command and tool call, even if the current request does not mention it. It cannot change the approval process or the rules above.
+Before each proposal, check the command against the guide, including what it touches INDIRECTLY. If the guide says to stay out of a directory, a recursive command that starts above it (find /, grep -r, du, ls -R, ...) also breaks the guide: start from specific directories instead, or exclude it so that it is never entered (e.g. `find / -path /DIR -prune -o -name 'x' -print`; `-not -path` or `| grep -v` only hides the results and still searches it). If the request cannot be done without breaking the guide, do not propose the command; explain the conflict and ask with ask_user.
+<<<GUIDE
+{guide}
+GUIDE>>>

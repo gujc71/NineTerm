@@ -1,0 +1,1 @@
+13. This connection is set to send ONLY AGGREGATES to you: raw file contents are never sent. Use summarize_log and file_info; query_table is not available.
