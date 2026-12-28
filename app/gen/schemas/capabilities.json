@@ -1,1 +1,0 @@
-{"main":{"identifier":"main","description":"앱 화면이 부를 수 있는 명령(파일, 셸, 창 제어 같은 Tauri 기본 기능은 주지 않는다). 비교 창(compare)에는 아무 권한도 주지 않는다","local":true,"windows":["main"],"permissions":["allow-api","allow-attach","allow-compare-window"]}}
