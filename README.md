@@ -18,7 +18,7 @@ English | [한국어](README_ko.md)
 | **Terminal** | SSH, Telnet and serial, tabs and split view, find, word highlighting, session logs, reconnect, and fonts, colors and labels per connection (e.g. Production) |
 | **Connections** | Folders and search, quick connect, jump hosts, SSH agent, extra authentication (OTP), SSH tunnels, import from OpenSSH, PuTTY and MobaXterm |
 | **Repeated work** | Saved commands, and typing into side-by-side terminals at once (you only, never the AI) |
-| **AI** | Choose Claude, OpenAI, Gemini or Ollama (local models), paste images, chat history |
+| **AI** | Choose Claude, OpenAI, Gemini, LG EXAONE, Upstage Solar or Ollama (local models), paste images, chat history |
 | **Approval** | By default you approve everything. With auto-approve (Auto) on, commands without warnings and certain read-only sudo commands run right away; commands with warnings, such as `rm` and `sudo` changes, and file transfers by the AI still ask |
 | **Interactive commands** | The AI proposes the next input for prompts such as `[Y/n]` and for `nc` and `telnet` connections |
 | **SFTP** | Transfer, delete and change permissions with your PC and the server side by side, transfer whole folders, drag and drop from Explorer |
@@ -102,7 +102,7 @@ Once it is built, you only need to run `NineTerm.exe`; Rust is not required. To 
 
 ## Libraries used
 
-tauri, russh, anthropic (official Claude SDK), reqwest (OpenAI, Gemini, Ollama), rusqlite, rfd, tokio, xterm.js, @xterm/addon-fit, CodeMirror 6 and others. Exact versions are in [Cargo.lock](Cargo.lock) and [web/vendor/VERSIONS.txt](web/vendor/VERSIONS.txt).
+tauri, russh, anthropic (official Claude SDK), reqwest (OpenAI, Gemini, EXAONE, Upstage, Ollama), rusqlite, rfd, tokio, xterm.js, @xterm/addon-fit, CodeMirror 6 and others. Exact versions are in [Cargo.lock](Cargo.lock) and [web/vendor/VERSIONS.txt](web/vendor/VERSIONS.txt).
 
 The list of licenses and their full texts are in [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt) (generated with `cargo run -p xtask`).
 

@@ -641,6 +641,16 @@ const NT_EN = {
       'OpenAI model name to use',
     '사용할 Gemini 모델 이름':
       'Gemini model name to use',
+    'LG 약관은 비상업적 이용만 허용합니다. API 키는 발급 후 30일이 지나면 만료되고, 이미지는 읽지 못합니다. 학습 동의 여부는 EXAONE 플랫폼에서 확인하세요.':
+      'LG\'s terms allow non-commercial use only. API keys expire 30 days after they are issued, and images cannot be read. Check your training consent on the EXAONE platform.',
+    '이미지는 읽지 못합니다. 이름이 -contributor로 끝나는 모델은 보낸 내용을 1년 동안 저장하고 학습에 쓰므로 쓰지 마세요.':
+      'Images cannot be read. Do not use models whose names end in -contributor: what you send is stored for one year and used for training.',
+    '끔 (빠름)':
+      'Off (faster)',
+    '{0} (기본)':
+      '{0} (default)',
+    '최대 (느림)':
+      'Max (slower)',
     'Ollama에 설치한 모델 이름':
       'Name of a model installed in Ollama',
     '비우면 기본 주소':
@@ -2089,8 +2099,8 @@ const NT_EN = {
       'Ctrl+Shift+F / K / E',
     '터미널에서 찾기 / 접속 찾기 / 나란히 보기 (바꾸기: 설정 > 단축키)':
       'Find in terminal / find connections / side by side (change in Settings > Shortcuts)',
-    'Claude, OpenAI, Gemini, Ollama(로컬 모델) 중 선택, 이미지 붙여넣기, 채팅 기록':
-      'Choose Claude, OpenAI, Gemini or Ollama (local models), paste images, chat history',
+    'Claude, OpenAI, Gemini, LG EXAONE, Upstage Solar, Ollama(로컬 모델) 중 선택, 이미지 붙여넣기, 채팅 기록':
+      'Choose Claude, OpenAI, Gemini, LG EXAONE, Upstage Solar or Ollama (local models), paste images, chat history',
     '승인 방식':
       'Approval',
     '기본은 모두 직접 승인. 자동 승인(Auto)을 켜면 경고 없는 명령과 정해진 sudo 조회는 바로 실행하고, rm·sudo 변경 등 경고 명령과 AI의 파일 전송은 계속 물음':
@@ -2581,6 +2591,8 @@ const NT_EN = {
       'Open model list',
     '모델 목록':
       'Model list',
+    '추론 강도':
+      'Reasoning effort',
     '서버 주소 (Base URL)':
       'Server address (Base URL)',
     'API 키':

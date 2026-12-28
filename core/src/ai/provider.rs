@@ -3,7 +3,7 @@
 //! 대화는 제공사와 무관한 기록(Entry 목록)으로 들고 있고, 요청할 때마다 각 제공사 형식으로 바꾼다.
 //! - Claude와 Gemini는 응답의 thinking 블록/서명을 그대로 돌려보내야 하므로, 응답 원본(native)을
 //!   메모리에만 두고 다시 보낸다. 대화를 줄일 때는 원본을 버리고 기록에서 다시 만든다.
-//! - Claude는 공식 anthropic 크레이트로, 공식 Rust SDK가 없는 OpenAI·Gemini는 HTTP로 부른다.
+//! - Claude는 공식 anthropic 크레이트로, 공식 Rust SDK가 없는 OpenAI·Gemini·EXAONE·업스테이지는 HTTP로 부른다.
 //! - API 키는 호출하는 쪽이 자격 증명 관리자에서 꺼내 넘긴다. 키가 없으면 환경 변수 등으로 몰래 대신하지 않는다.
 //! - 오류 메시지에 키나 요청 내용을 넣지 않는다.
 
@@ -20,8 +20,10 @@ use crate::lang::tr;
 use super::tools::ToolSpec;
 use crate::util::head;
 
-pub const PROVIDERS: [&str; 4] = ["anthropic", "openai", "gemini", "ollama"];
+pub const PROVIDERS: [&str; 6] = ["anthropic", "openai", "gemini", "exaone", "upstage", "ollama"];
 pub const DEFAULT_OLLAMA_URL: &str = "http://localhost:11434/v1";
+pub const EXAONE_URL: &str = "https://api.exaone.ai/v1";
+pub const UPSTAGE_URL: &str = "https://api.upstage.ai/v1";
 const OPENAI_URL: &str = "https://api.openai.com/v1";
 const GEMINI_URL: &str = "https://generativelanguage.googleapis.com/v1beta";
 
@@ -30,26 +32,57 @@ pub fn label(provider: &str) -> &'static str {
         "anthropic" => "Anthropic Claude",
         "openai" => "OpenAI",
         "gemini" => "Google Gemini",
+        "exaone" => "LG EXAONE",
+        "upstage" => "Upstage Solar",
         _ => "Ollama",
     }
 }
 
 pub fn default_model(provider: &str) -> &'static str {
-    if provider == "anthropic" { "claude-opus-5-5" } else { "" }
+    match provider {
+        "anthropic" => "claude-opus-5-5",
+        "exaone" => "k-exaone",
+        "upstage" => "solar-pro-4",
+        _ => "",
+    }
 }
 
 pub fn default_url(provider: &str) -> &'static str {
-    if provider == "ollama" { DEFAULT_OLLAMA_URL } else { "" }
+    match provider {
+        "ollama" => DEFAULT_OLLAMA_URL,
+        "exaone" => EXAONE_URL,
+        "upstage" => UPSTAGE_URL,
+        _ => "",
+    }
+}
+
+/// 고를 수 있는 추론 강도(첫 값이 기본). 비어 있으면 고를 수 없고 요청에도 넣지 않는다.
+/// EXAONE은 추론을 끌 수 없고, 정하지 않으면 가장 느린 max로 동작한다.
+/// 업스테이지는 반대로 정하지 않으면 추론이 꺼진다.
+pub fn efforts(provider: &str) -> &'static [&'static str] {
+    match provider {
+        "exaone" => &["high", "low", "max"],
+        "upstage" => &["medium", "none", "low", "high"],
+        _ => &[],
+    }
+}
+
+/// 이미지를 받는 제공사인지. EXAONE(k-exaone)은 글만 받고, 업스테이지는 공식 문서에 이미지 입력이 없다.
+pub fn supports_images(provider: &str) -> bool {
+    !matches!(provider, "exaone" | "upstage")
 }
 
 /// 설정 화면의 모델 선택 목록(2026-12 기준 각 제공사 공식 문서의 최신 모델). 목록에 없는 이름도 직접 입력할 수 있다.
 /// OpenAI는 이 앱이 쓰는 Chat Completions + 함수 호출이 되는 모델만 넣었다.
+/// 업스테이지의 `-contributor` 모델은 요청을 저장해 학습에 쓰므로 넣지 않는다.
 /// Ollama는 도구 호출을 지원하는 널리 쓰이는 모델이며, 먼저 `ollama pull <이름>`으로 받아야 한다.
 pub fn suggested_models(provider: &str) -> &'static [&'static str] {
     match provider {
         "anthropic" => &["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2"],
         "openai" => &["gpt-6.3-astra", "gpt-6.2-sol"],
         "gemini" => &["gemini-4-carbon", "gemini-4-neon", "gemini-helium", "gemini-3.5-flash-lite"],
+        "exaone" => &["k-exaone"],
+        "upstage" => &["solar-pro-4", "solar-mini-4-5"],
         _ => &["qwen3:14b", "qwen3:8b", "llama3.1:8b", "llama3.2"],
     }
 }
@@ -124,11 +157,16 @@ pub struct AiConfig {
     pub base_url: String,
     pub timeout: f64,
     pub max_tokens: u32,
+    /// 추론 강도. 빈 글자면 보내지 않는다
+    pub effort: String,
 }
 
 impl AiConfig {
     pub fn new(provider: &str, model: &str) -> Self {
-        AiConfig { provider: provider.into(), model: model.into(), base_url: String::new(), timeout: 120.0, max_tokens: 16000 }
+        AiConfig {
+            provider: provider.into(), model: model.into(), base_url: String::new(), timeout: 120.0, max_tokens: 16000,
+            effort: efforts(provider).first().copied().unwrap_or("").into(),
+        }
     }
 }
 
@@ -349,9 +387,9 @@ fn http_client(cfg: &AiConfig) -> Result<reqwest::Client, ProviderError> {
         .map_err(|_| ProviderError(tr("AI 연결을 준비하지 못했습니다.", "Could not prepare the AI connection.").into()))
 }
 
-// ---------------------------------------------------------------- OpenAI / Ollama
+// ---------------------------------------------------------------- OpenAI / EXAONE / Upstage / Ollama
 
-/// OpenAI Chat Completions. Ollama도 OpenAI 호환 주소(/v1)로 같은 형식을 쓴다.
+/// OpenAI Chat Completions. EXAONE, 업스테이지, Ollama도 OpenAI 호환 주소(/v1)로 같은 형식을 쓴다.
 pub struct OpenAi {
     cfg: AiConfig,
     key: String,
@@ -363,7 +401,7 @@ pub struct OpenAi {
 impl OpenAi {
     fn new(cfg: AiConfig, key: &str) -> Result<Self, ProviderError> {
         let ollama = cfg.provider == "ollama";
-        let default = if ollama { DEFAULT_OLLAMA_URL } else { OPENAI_URL };
+        let default = Some(default_url(&cfg.provider)).filter(|u| !u.is_empty()).unwrap_or(OPENAI_URL);
         let base = if cfg.base_url.is_empty() { default } else { &cfg.base_url };
         Ok(OpenAi {
             url: format!("{}/chat/completions", base.trim_end_matches('/')),
@@ -374,11 +412,15 @@ impl OpenAi {
         })
     }
 
-    fn messages(system: &str, log: &[Entry]) -> Vec<Value> {
+    fn messages(system: &str, log: &[Entry], with_images: bool) -> Vec<Value> {
         let mut out = vec![json!({"role": "system", "content": system})];
         for e in log {
             match e {
                 Entry::User { text, images, .. } if images.is_empty() => out.push(json!({"role": "user", "content": text})),
+                // 다른 제공사로 이어 온 대화의 이미지. 글만 받는 모델에는 빼고 그 사실을 알린다
+                Entry::User { text, images, .. } if !with_images => out.push(json!({"role": "user", "content": format!(
+                    "{text}\n\n(The user attached {} image(s) here, but this model cannot read images, so they were not sent.)", images.len()
+                )})),
                 Entry::User { text, images, .. } => {
                     // 이미지를 글 앞에 둔다(제공사 권장. 요청이 이미지에 관한 것임을 분명히 한다)
                     let mut parts: Vec<Value> =
@@ -418,18 +460,23 @@ fn parse_args(raw: &Value) -> Value {
 #[async_trait(?Send)]
 impl Provider for OpenAi {
     async fn complete(&self, system: &str, log: &[Entry], tools: &[ToolSpec]) -> Result<Turn, ProviderError> {
-        let l = if self.ollama { "Ollama" } else { "OpenAI" };
-        let body = json!({
-            "model": self.cfg.model, "messages": Self::messages(system, log),
+        let l = label(&self.cfg.provider);
+        let mut body = json!({
+            "model": self.cfg.model, "messages": Self::messages(system, log, supports_images(&self.cfg.provider)),
             "tools": tools.iter().map(|t| json!({"type": "function", "function": {
                 "name": t.name, "description": t.description, "parameters": t.schema}})).collect::<Vec<_>>(),
         });
+        if !self.cfg.effort.is_empty() {
+            body["reasoning_effort"] = self.cfg.effort.as_str().into();
+        }
         let auth = format!("Bearer {}", self.key);
         let r = post_json(&self.client, &self.url, &[("authorization", &auth)], &body, if self.ollama { 0 } else { 2 }).await;
         let r = r.map_err(|e| {
             ProviderError(match e {
                 HttpError::Status(c, m) => match c.as_u16() {
                     401 => trf!("{l} API 키가 올바르지 않습니다.", "The {l} API key is not valid."),
+                    // 크레딧 소진, 약관 미동의 등 이유가 여러 가지라 제공사의 설명을 보인다
+                    403 => trf!("{l} 사용 권한이 없습니다(HTTP 403): {}", "{l} denied access (HTTP 403): {}", short(m.as_deref()).replace(&self.key, "***")),
                     404 => trf!("{l} 모델을 찾을 수 없습니다: {}", "{l} model not found: {}", self.cfg.model),
                     429 => trf!("{l} 요청 한도를 넘었습니다. 잠시 뒤 다시 시도하세요.", "The {l} rate limit was exceeded. Try again shortly."),
                     400 => trf!("{l}가 요청을 거부했습니다: {}", "{l} rejected the request: {}", short(m.as_deref())),

@@ -22,7 +22,7 @@ use serde_json::{json, Value};
 use crate::lang::tr;
 use super::agent::{Agent, AgentHost, FileContext, Limits};
 use super::provider::{
-    default_model, default_url, label, needs_key, suggested_models, AiConfig, ProviderError, ProviderFactory, PROVIDERS,
+    efforts, supports_images, default_model, default_url, label, needs_key, suggested_models, AiConfig, ProviderError, ProviderFactory, PROVIDERS,
 };
 use super::redact::{redact, redact_value, notice_msg};
 use super::skills::{self, Skill, MAX_IMPORT_BYTES, MAX_SKILLS};
@@ -121,6 +121,13 @@ fn read(s: &Settings, f: &Field) -> i64 {
 
 fn public(s: &Settings, fields: &[Field]) -> Value {
     Value::Object(fields.iter().map(|f| (f.1.to_string(), read(s, f).into())).collect())
+}
+
+/// 저장된 추론 강도. 없거나 고를 수 없는 값이면 기본값, 고를 수 없는 제공사면 빈 글자
+fn effort_of(provider: &str, saved: Option<&String>) -> String {
+    let all = efforts(provider);
+    let picked = all.iter().find(|e| saved.is_some_and(|s| s == *e)).or(all.first());
+    picked.copied().unwrap_or("").to_string()
 }
 
 fn clean_url(v: Option<&Value>) -> Result<String, String> {
@@ -337,6 +344,7 @@ impl AiService {
         let cfg = AiConfig {
             base_url: get("base_url", default_url(provider)),
             timeout: limits.request_timeout,
+            effort: effort_of(provider, s.get(&format!("effort.{provider}"))),
             ..AiConfig::new(provider, &get("model", default_model(provider)))
         };
         Ok((cfg, limits))
@@ -360,6 +368,7 @@ impl AiService {
                     "id": p, "label": label(p), "needsKey": needs_key(p), "model": get("model", p, default_model(p)),
                     "baseUrl": get("base_url", p, default_url(p)), "suggested": suggested_models(p), "hasKey": self.keys.has(p),
                     "consented": get("consent", p, "") == "1",
+                    "efforts": efforts(p), "effort": effort_of(p, s.get(&format!("effort.{p}"))),
                 })
             })
             .collect();
@@ -369,7 +378,7 @@ impl AiService {
         }))
     }
 
-    /// 설정 저장. data: {provider, model, baseUrl, apiKey?, clearKey?, limits:{...}, files:{...}}
+    /// 설정 저장. data: {provider, model, baseUrl, effort?, apiKey?, clearKey?, limits:{...}, files:{...}}
     pub fn save_settings(&self, data: &Value) -> Reply {
         if !data.is_object() {
             return Ok(fail(tr("설정 값이 올바르지 않습니다.", "A setting value is not valid.")));
@@ -388,6 +397,9 @@ impl AiService {
         let mut values = vec![
             ("provider".to_string(), p.to_string()), (format!("model.{p}"), model.to_string()), (format!("base_url.{p}"), url),
         ];
+        if let Some(e) = data["effort"].as_str().filter(|e| efforts(p).contains(e)) {
+            values.push((format!("effort.{p}"), e.to_string()));
+        }
         for (group, fields) in [("limits", &LIMIT_FIELDS[..]), ("files", &FILE_FIELDS[..])] {
             for f in fields {
                 if let Some(v) = data[group].get(f.1) {
@@ -1515,6 +1527,9 @@ impl AiService {
         }
         if needs_key(&cfg.provider) && !self.keys.has(&cfg.provider) {
             return Ok(settings(trf!("AI 설정에서 {who} API 키를 저장하세요.", "Save the {who} API key in AI settings.")));
+        }
+        if !images.is_empty() && !supports_images(&cfg.provider) {
+            return Ok(fail(trf!("{who}은(는) 이미지를 읽지 못합니다. 이미지를 빼거나 AI 설정에서 다른 제공사를 고르세요.", "{who} cannot read images. Remove the images or choose another provider in AI settings.")));
         }
         let Some(agent) = self.agent(sid) else { return Ok(fail(no_session_msg())) };
         let enabled: Vec<Skill> = logged("skill list", self.db.skill_list()).into_iter().filter(|s| s.enabled).collect();

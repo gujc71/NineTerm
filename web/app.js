@@ -3231,6 +3231,7 @@ const nt = (() => {
     if (!p) return;
     p.model = $('ais-model').value;
     p.baseUrl = $('ais-url').value;
+    if ((p.efforts || []).length) p.effort = $('ais-effort').value;
     p.keyDraft = $('ais-key').value;
     p.clearKey = $('ais-clear-key').checked;
   }
@@ -3285,7 +3286,9 @@ const nt = (() => {
   function aisModelHint(p) {
     $('ais-model-hint').textContent = p.id === 'anthropic' ? T('기본값: claude-opus-5-5')
       : p.id === 'ollama' ? T('먼저 ollama pull <모델>로 받아 두세요. 설치한 다른 모델 이름도 입력할 수 있습니다.')
-        : '';
+        : p.id === 'exaone' ? T('LG 약관은 비상업적 이용만 허용합니다. API 키는 발급 후 30일이 지나면 만료되고, 이미지는 읽지 못합니다. 학습 동의 여부는 EXAONE 플랫폼에서 확인하세요.')
+          : p.id === 'upstage' ? T('이미지는 읽지 못합니다. 이름이 -contributor로 끝나는 모델은 보낸 내용을 1년 동안 저장하고 학습에 쓰므로 쓰지 마세요.')
+            : '';
   }
 
   function aisShow() {
@@ -3296,10 +3299,17 @@ const nt = (() => {
     aisModelHint(p);
     $('ais-model').placeholder = p.id === 'anthropic' ? T('예: claude-opus-5-5')
       : p.id === 'openai' ? T('사용할 OpenAI 모델 이름') : p.id === 'gemini' ? T('사용할 Gemini 모델 이름')
-        : T('Ollama에 설치한 모델 이름');
-    $('ais-url-wrap').hidden = !(p.id === 'openai' || p.id === 'ollama');
+        : p.id === 'exaone' ? 'k-exaone' : p.id === 'upstage' ? 'solar-pro-4' : T('Ollama에 설치한 모델 이름');
+    const efforts = p.efforts || [];
+    const effortNames = { none: T('끔 (빠름)'), low: T('낮음'), medium: T('보통'), high: T('높음'), max: T('최대 (느림)') };
+    $('ais-effort-wrap').hidden = !efforts.length;
+    $('ais-effort').replaceChildren(...Object.keys(effortNames).filter((x) => efforts.includes(x))
+      .map((x) => new Option(x === efforts[0] ? T`${effortNames[x]} (기본)` : effortNames[x], x)));
+    if (efforts.length) $('ais-effort').value = p.effort;
+    $('ais-url-wrap').hidden = !['openai', 'exaone', 'upstage', 'ollama'].includes(p.id);
     $('ais-url').value = p.baseUrl || '';
-    $('ais-url').placeholder = p.id === 'ollama' ? 'http://localhost:11434/v1' : T('비우면 기본 주소');
+    $('ais-url').placeholder = p.id === 'ollama' ? 'http://localhost:11434/v1'
+      : p.id === 'exaone' ? 'https://api.exaone.ai/v1' : p.id === 'upstage' ? 'https://api.upstage.ai/v1' : T('비우면 기본 주소');
     $('ais-key-wrap').hidden = !p.needsKey;
     $('ais-key').value = p.keyDraft || '';
     $('ais-key').placeholder = p.hasKey ? T('저장됨 (바꾸려면 새로 입력)') : T('앱에만 입력하세요. 채팅 등에 붙여넣지 마세요.');
@@ -3442,7 +3452,7 @@ const nt = (() => {
     aisStore();
     const p = aisProvider();
     const data = {
-      provider: p.id, model: p.model, baseUrl: p.baseUrl,
+      provider: p.id, model: p.model, baseUrl: p.baseUrl, effort: p.effort,
       apiKey: p.needsKey ? (p.keyDraft || '') : '', clearKey: !!p.clearKey,
       limits: {
         maxCommands: $('ais-max-commands').value, maxOutputChars: $('ais-max-output').value,

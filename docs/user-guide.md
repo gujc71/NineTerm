@@ -163,10 +163,12 @@ The AI does not use a separate connection. Commands you approve are typed and ru
 
 Click the gear at the top of the AI panel.
 
-- **AI provider:** Anthropic Claude, OpenAI, Google Gemini, Ollama (local models on your PC or a company server)
+- **AI provider:** Anthropic Claude, OpenAI, Google Gemini, LG EXAONE, Upstage Solar, Ollama (local models on your PC or a company server)
 - **Model:** Choose from the ▾ list or type a name. For Ollama, download the model first with `ollama pull <model>`.
 - **API key:** Enter it only in this dialog. It is stored in Windows Credential Manager, and keys in environment variables are not read. Ollama does not need a key.
 - **Server address:** The default for Ollama is `http://localhost:11434/v1`. Change this for OpenAI-compatible servers too.
+- **LG EXAONE:** Uses the model `k-exaone` with an API key issued on the EXAONE platform. You can choose the reasoning effort (low, high, max); higher is slower. It cannot read images. As of December 2026, LG's terms allow non-commercial use only and keys expire after 30 days. Check your training consent on the platform before use.
+- **Upstage Solar:** Uses `solar-pro-4` (default) or `solar-mini-4-5` with an API key issued in the Upstage console. You can choose the reasoning effort (off, low, medium, high); higher is slower. It cannot read images. Do not use models whose names end in `-contributor`: Upstage stores what you send for one year and uses it for training.
 - **Limits:** Maximum commands per task (default 20), output length sent to the AI, request timeout, conversation length, download size (default 100 MB), analysis time (default 600 seconds)
 
 The first time you use a provider, you are told that **screen contents, command results and your requests are sent to the AI provider**. The AI starts only after you agree.

@@ -735,6 +735,26 @@ fn settings_validation() {
 }
 
 #[test]
+fn exaone_effort_is_saved_and_images_are_refused() {
+    run(async {
+        let e = Env::new();
+        let save = |effort: &str| json!([{"provider": "exaone", "model": "k-exaone", "apiKey": API_KEY, "effort": effort}]);
+        let shown = |r: &Value| r["settings"]["providers"].as_array().unwrap().iter().find(|p| p["id"] == "exaone").unwrap()["effort"].clone();
+        assert_eq!(shown(&e.ok("get_ai_settings", json!([])).await), "high");
+        assert_eq!(shown(&e.ok("save_ai_settings", save("low")).await), "low");
+        assert_eq!(shown(&e.ok("save_ai_settings", save("엉뚱한 값")).await), "low");
+        e.ok("ai_consent", json!(["exaone"])).await;
+        let t = e.connect(json!({})).await;
+        let img = json!([{"type": "image/png", "data": "iVBORw0KGgo=", "thumb": {"type": "image/jpeg", "data": "/9j/4AcH"}}]);
+        assert!(e.err("ai_start", json!([t.sid, "봐 줘", null, img])).await.contains("이미지를 읽지 못합니다"));
+        assert!(e.configs.borrow().is_empty());
+        e.ok("ai_start", json!([t.sid, "디스크 확인"])).await;
+        t.idle(1).await;
+        assert_eq!(e.configs.borrow()[0].0.effort, "low");
+    });
+}
+
+#[test]
 fn consent_and_connection_switch_are_required() {
     run(async {
         let e = Env::new();

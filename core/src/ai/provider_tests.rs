@@ -170,13 +170,68 @@ fn openai_and_ollama() {
             assert!(b["messages"][4]["content"].is_null());
             assert_eq!(b["tools"][1]["function"]["name"], "propose_command");
         }
-        for (code, want) in [(401, "키가"), (404, "찾을 수 없습니다: m"), (400, "거부했습니다: why"), (503, "HTTP 503")] {
+        for (code, want) in [(401, "키가"), (403, "권한이 없습니다(HTTP 403): why"), (404, "찾을 수 없습니다: m"), (400, "거부했습니다: why"), (503, "HTTP 503")] {
             let (url, _g) = server(vec![(code, json!({"error": {"message": "why"}}))]).await;
             let cfg = AiConfig { base_url: url, ..AiConfig::new("ollama", "m") };
             let e = make_provider(&cfg, "").unwrap().complete("s", &log(), &[]).await.unwrap_err().0;
             assert!(e.starts_with("Ollama") && e.contains(want), "{e}");
         }
     });
+}
+
+/// EXAONE: OpenAI 형식에 추론 강도를 넣고, 추론 글은 답에 섞지 않으며, 이미지는 보내지 않는다
+#[test]
+fn exaone() {
+    run_real(async {
+        let msg = json!({"role": "assistant", "content": "\n\n답", "reasoning_content": "속생각", "tool_calls": null});
+        let ok = json!({"choices": [{"finish_reason": "stop", "message": msg}]});
+        let (url, got) = server(vec![(200, ok), (401, json!({}))]).await;
+        let cfg = AiConfig { base_url: url, effort: "low".into(), ..AiConfig::new("exaone", "k-exaone") };
+        let p = make_provider(&cfg, "ex-key").unwrap();
+        let img = Image { media_type: "image/png".into(), data: "iVBORw0K".into() };
+        let l = vec![Entry::User { text: "봐 줘".into(), answer: false, images: vec![img] }];
+        let t = p.complete("s", &l, &tools_for(Allow::default())).await.unwrap();
+        assert_eq!((t.text.as_str(), t.calls.len()), ("답", 0));
+        let e = p.complete("s", &l, &[]).await.unwrap_err().0;
+        assert!(e.starts_with("LG EXAONE") && !e.contains("ex-key"), "{e}");
+        let g = got.borrow();
+        let (h, b) = &g[0];
+        assert!(h.starts_with("post /chat/completions ") && h.contains("bearer ex-key"), "{h}");
+        assert_eq!((&b["model"], &b["reasoning_effort"]), (&json!("k-exaone"), &json!("low")));
+        let user = b["messages"][1]["content"].as_str().unwrap();
+        assert!(user.starts_with("봐 줘") && user.contains("1 image(s)") && !b.to_string().contains("iVBORw0K"));
+    });
+    assert_eq!(OpenAi::new(AiConfig::new("exaone", "m"), "k").unwrap().url, "https://api.exaone.ai/v1/chat/completions");
+    assert_eq!(OpenAi::new(AiConfig::new("openai", "m"), "k").unwrap().url, "https://api.openai.com/v1/chat/completions");
+    assert!(make_provider(&AiConfig::new("exaone", "m"), "").is_err());
+    assert_eq!((AiConfig::new("exaone", "m").effort, AiConfig::new("openai", "m").effort), ("high".into(), String::new()));
+}
+
+/// 업스테이지: OpenAI 형식에 추론 강도를 넣고, 도구 호출을 읽으며, 추론 글은 답에 섞지 않고, 이미지는 보내지 않는다
+#[test]
+fn upstage() {
+    run_real(async {
+        let msg = json!({"role": "assistant", "content": "답", "reasoning": "속생각", "tool_calls": [
+            {"id": "c1", "type": "function", "function": {"name": "read_screen", "arguments": "{\"lines\":3}"}}]});
+        let ok = json!({"choices": [{"finish_reason": "tool_calls", "message": msg}]});
+        let (url, got) = server(vec![(200, ok), (401, json!({}))]).await;
+        let p = make_provider(&AiConfig { base_url: url, ..AiConfig::new("upstage", "solar-pro-4") }, "up-key").unwrap();
+        let img = Image { media_type: "image/png".into(), data: "iVBORw0K".into() };
+        let l = vec![Entry::User { text: "봐 줘".into(), answer: false, images: vec![img] }];
+        let t = p.complete("s", &l, &tools_for(Allow::default())).await.unwrap();
+        assert_eq!((t.text.as_str(), t.calls.len()), ("답", 1));
+        assert_eq!((t.calls[0].name.as_str(), &t.calls[0].args), ("read_screen", &json!({"lines": 3})));
+        let e = p.complete("s", &l, &[]).await.unwrap_err().0;
+        assert!(e.starts_with("Upstage Solar") && !e.contains("up-key"), "{e}");
+        let g = got.borrow();
+        let (h, b) = &g[0];
+        assert!(h.starts_with("post /chat/completions ") && h.contains("bearer up-key"), "{h}");
+        assert_eq!((&b["model"], &b["reasoning_effort"]), (&json!("solar-pro-4"), &json!("medium")));
+        assert!(!b.to_string().contains("iVBORw0K"));
+    });
+    assert_eq!(OpenAi::new(AiConfig::new("upstage", "m"), "k").unwrap().url, "https://api.upstage.ai/v1/chat/completions");
+    assert!(make_provider(&AiConfig::new("upstage", "m"), "").is_err());
+    assert!(suggested_models("upstage").iter().all(|m| !m.contains("contributor")));
 }
 
 #[test]
@@ -238,13 +293,13 @@ fn images_in_user_entries() {
     });
     // 이미지가 없으면 예전처럼 글자만
     assert_eq!(Claude::messages(&log())[0]["content"], json!("안녕"));
-    let m = OpenAi::messages("s", &l);
+    let m = OpenAi::messages("s", &l, true);
     // 모든 제공사에서 이미지를 글 앞에 둔다
     assert_eq!(m[1]["content"], json!([
         {"type": "image_url", "image_url": {"url": "data:image/png;base64,iVBORw0K"}},
         {"type": "text", "text": "이 화면 봐 줘"},
     ]));
-    assert_eq!(OpenAi::messages("s", &log())[1]["content"], json!("안녕"));
+    assert_eq!(OpenAi::messages("s", &log(), true)[1]["content"], json!("안녕"));
     assert_eq!(Gemini::contents(&l)[0]["parts"], json!([
         {"inlineData": {"mimeType": "image/png", "data": "iVBORw0K"}}, {"text": "이 화면 봐 줘"},
     ]));
