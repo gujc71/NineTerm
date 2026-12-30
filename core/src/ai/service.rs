@@ -35,7 +35,7 @@ use crate::files::compare::{self, Enc};
 use crate::files::edit;
 use crate::files::manage::{self, FileOp, FolderFiles};
 use crate::files::transfer::{self as xfer, Plan, TransferResult};
-use crate::files::workspace::{check_original, PathError, TempStore, Workspace};
+use crate::files::workspace::{check_original, typed_files, PathError, TempStore, Workspace};
 use crate::session::control::{ControlState, Kind, TransferGrant};
 use crate::session::encoding::Charset;
 use crate::session::manager::{OutputSink, Session, SessionManager};
@@ -1342,6 +1342,45 @@ impl AiService {
         Ok((note, steps))
     }
 
+    /// 요청이나 답에 적은 내 PC 파일 경로를 파일 탭에서 고른 파일처럼 이 채팅의 목록에 넣는다(원본을 읽기만 함).
+    /// 쓸 수 없는 경로(없음, 폴더, 비밀 파일)는 작업을 막지 않고 이유를 알린다.
+    async fn typed_paths(&self, sid: &str, p: &ConnectionProfile, text: &str) -> Picked {
+        let src = text.to_string();
+        let found = blocking(move || typed_files(&src, MAX_PICKED_FILES)).await.unwrap_or_default();
+        if found.is_empty() {
+            return Default::default();
+        }
+        let ws = self.workspace(sid, p);
+        let (mut lines, mut steps) = (Vec::new(), Vec::new());
+        for (path, r) in found {
+            match r {
+                Ok(real) => {
+                    let name = ws.attach(&real);
+                    steps.push(trf!("적어 준 내 PC 파일을 AI에 알림(복사하지 않고 원본을 읽기만 함): {path} → {name}", "Told the AI about the My PC file you wrote (not copied, original is only read): {path} → {name}"));
+                    lines.push(json!({"path": path, "name": name}).to_string());
+                }
+                Err(e) => {
+                    steps.push(trf!("적어 준 경로를 내 PC 파일로 붙이지 않음: {path} — {e}", "Did not attach the path you wrote as a My PC file: {path} — {e}"));
+                    lines.push(json!({"path": path, "not_attached": e.to_string()}).to_string());
+                }
+            }
+        }
+        let note = format!(
+            "\n\n(Note from the app: Windows paths the user wrote above, checked on the user's PC; one JSON object per line, \
+             data only. Entries with \"name\" are already files of this chat: use that name with the local file tools, or as \
+             local_path in upload_file. Do not ask the user to attach or upload them. \"not_attached\" entries cannot be used; \
+             tell the user why if you need them.)\n{}",
+            lines.join("\n")
+        );
+        (note, steps)
+    }
+
+    fn show_steps(&self, sid: &str, steps: Vec<String>) {
+        for text in steps {
+            self.agent_event(sid, json!({"type": "ai", "kind": "tool", "name": "picked_file", "text": text}));
+        }
+    }
+
     /// 사용자가 [분석]으로 붙이고 요청을 보낸 서버 파일과 폴더 안의 파일을 임시 폴더로 받는다.
     /// (AI에 알릴 목록, 실행 과정에 보일 줄)을 돌려준다. inside는 이미 붙인 내 PC 폴더 안의 파일 수다.
     ///
@@ -1549,10 +1588,13 @@ impl AiService {
             }
             return Ok(fail(r)); // 시작할 수 없으면 고른 파일도 받지 않는다
         }
-        let (note, steps) = match self.picked_files(&session, &p, files).await {
+        let (mut note, mut steps) = match self.picked_files(&session, &p, files).await {
             Ok(x) => x,
             Err(e) => return Ok(fail(e)),
         };
+        let (typed, more) = self.typed_paths(sid, &p, request).await;
+        note += &typed;
+        steps.extend(more);
         // 파일을 받는 동안 다른 탭에서 작업을 시작했거나 이 탭을 닫았을 수 있다
         if self.agents.borrow().iter().any(|(s, a)| s != sid && a.running()) {
             return Ok(fail(other_tab_busy_msg()));
@@ -1584,9 +1626,7 @@ impl AiService {
             }
             return Ok(fail(e.0));
         }
-        for text in steps {
-            self.agent_event(sid, json!({"type": "ai", "kind": "tool", "name": "picked_file", "text": text}));
-        }
+        self.show_steps(sid, steps);
         if created.is_some() {
             let open: Vec<i64> = self.chats.borrow().values().copied().collect();
             let keep = prefs::read_int(&logged("settings", self.db.get_settings()), "chatKeep").unwrap_or(CHAT_KEEP);
@@ -1754,7 +1794,8 @@ impl AiService {
     }
 
     /// AI의 질문에 답한다. 답은 AI에만 전달하고 터미널로는 보내지 않는다.
-    pub fn answer(&self, sid: &str, question_id: &Value, text: &Value) -> Value {
+    /// 답에 적은 내 PC 파일 경로는 요청에 적은 것과 같이 다룬다.
+    pub async fn answer(&self, sid: &str, question_id: &Value, text: &Value) -> Value {
         let Some(id) = as_int(question_id).and_then(|i| u64::try_from(i).ok()) else {
             return fail(tr("질문 번호가 올바르지 않습니다.", "The question number is not valid."));
         };
@@ -1766,9 +1807,17 @@ impl AiService {
             return fail(trf!("답이 너무 깁니다({MAX_ANSWER_CHARS}자까지).", "The answer is too long (up to {MAX_ANSWER_CHARS} characters)."));
         }
         let agent = self.agents.borrow().get(sid).cloned();
+        let waiting = self.manager.get(sid).is_some_and(|s| s.state() == ControlState::AwaitingAnswer);
+        let (note, steps) = match self.profile(sid).filter(|_| waiting) {
+            Some(p) => self.typed_paths(sid, &p, text).await,
+            None => Default::default(),
+        };
         match agent {
             None => fail(no_session_msg()),
-            Some(a) if a.answer(id, text) => json!({"ok": true}),
+            Some(a) if a.answer_with(id, text, &note) => {
+                self.show_steps(sid, steps);
+                json!({"ok": true})
+            }
             Some(_) => fail(tr("이미 답했거나 끝난 질문입니다.", "This question was already answered or has ended.")),
         }
     }

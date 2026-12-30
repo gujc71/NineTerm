@@ -231,7 +231,8 @@ pub struct Agent {
     task_id: Cell<u64>,
     cancel: RefCell<CancellationToken>,
     decision: RefCell<Option<oneshot::Sender<(&'static str, String)>>>,
-    answer: RefCell<Option<oneshot::Sender<String>>>,
+    /// 질문의 답과 앱이 덧붙이는 글(답에 적은 내 PC 파일)
+    answer: RefCell<Option<oneshot::Sender<(String, String)>>>,
     exp: RefCell<Option<Rc<Expectation>>>,
     wait_timeouts: Cell<u32>,
     /// 시간 초과로 센 wait_result들이 기다린 시간의 합(초)
@@ -781,7 +782,7 @@ impl Agent {
         let (tx, rx) = oneshot::channel();
         *self.answer.borrow_mut() = Some(tx);
         self.emit("question", json!({"id": id, "text": question, "options": options, "conn": self.conn_name}));
-        let Ok(Ok(text)) = self.on(rx).await else {
+        let Ok(Ok((text, note))) = self.on(rx).await else {
             self.emit("answer", json!({"id": id, "text": null}));
             return Err(Stop::Cancelled);
         };
@@ -796,18 +797,23 @@ impl Agent {
             }
         }
         if running {
-            return Ok(trf!("사용자의 답:\n{text}\n(접속 프로그램은 아직 실행 중입니다. propose_input이나 wait_result로 이어 가세요.)", "The user's answer:\n{text}\n(The connected program is still running. Continue with propose_input or wait_result.)"));
+            return Ok(trf!("사용자의 답:\n{text}{note}\n(접속 프로그램은 아직 실행 중입니다. propose_input이나 wait_result로 이어 가세요.)", "The user's answer:\n{text}{note}\n(The connected program is still running. Continue with propose_input or wait_result.)"));
         }
-        Ok(trf!("사용자의 답:\n{text}", "The user's answer:\n{text}"))
+        Ok(trf!("사용자의 답:\n{text}{note}", "The user's answer:\n{text}{note}"))
     }
 
     /// 사용자가 질문 창에서 답했다. 이미 끝난 질문이면 false.
     pub fn answer(&self, question_id: u64, text: &str) -> bool {
+        self.answer_with(question_id, text, "")
+    }
+
+    /// answer와 같고, 앱이 덧붙이는 글(note)도 AI에 전달한다. note는 화면의 답에는 보이지 않는다.
+    pub fn answer_with(&self, question_id: u64, text: &str, note: &str) -> bool {
         if !self.session.ctl(|c| c.answered(question_id)) {
             return false;
         }
         let tx = self.answer.borrow_mut().take();
-        tx.is_some_and(|tx| tx.send(text.to_string()).is_ok())
+        tx.is_some_and(|tx| tx.send((text.to_string(), note.to_string())).is_ok())
     }
 
     /// 사용자가 등록한 스킬 본문을 돌려준다(로컬 텍스트 읽기, 승인 불필요). 실행 과정에 표시한다.

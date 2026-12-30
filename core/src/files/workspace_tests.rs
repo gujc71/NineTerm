@@ -84,6 +84,28 @@ fn originals_are_read_in_place_and_never_written() {
 }
 
 #[test]
+fn finds_paths_typed_in_text() {
+    let d = tempfile::tempdir().unwrap();
+    let (war, log, sp) = (put(&d, "app-1.0.war", b"PK"), put(&d, "app.log", b"x"), put(&d, "내 문서/my file.txt", b"x"));
+    let ok = |t: &str| typed_files(t, 20).into_iter().filter(|(_, r)| r.is_ok()).map(|(p, _)| p).collect::<Vec<_>>();
+    for t in [format!("\"{war}\" 파일을 톰캣에 배포"), format!("'{war}'을 배포"), format!("{war} 파일을 배포"), format!("{war}를 배포"), format!("파일은 {war}.")] {
+        assert_eq!(ok(&t), [war.clone()], "{t}");
+    }
+    assert_eq!(ok(&format!("{sp} 와 {log}, {war}\n{log}")), [sp.clone(), log.clone(), war.clone()]);
+    assert_eq!(ok(&war.replace('\\', "/")).len(), 1);
+    assert_eq!(typed_files(&format!("{log} {war}"), 1).len(), 1);
+    // 비슷한 이름의 다른 파일을 고르지 않는다
+    for t in [format!("{log}.1 분석"), format!("{log}2"), format!("\"{log} x\"")] {
+        assert!(ok(&t).is_empty(), "{t}");
+        assert_eq!(typed_files(&t, 20).len(), 1, "붙이지 못한 경로도 알린다");
+    }
+    for t in ["http://a.b/c", r"\\server\share\a.txt", "D:", "10:/x 비율", "", "가나다:\\"] {
+        assert!(typed_files(t, 20).is_empty(), "{t}");
+    }
+    assert!(typed_files(&put(&d, ".env", b"A=1"), 20)[0].1.is_err());
+}
+
+#[test]
 fn private_key_content_is_blocked() {
     let (_d, ws) = ws();
     let p = ws.add("notes.txt", b"ok");

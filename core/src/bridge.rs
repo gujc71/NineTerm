@@ -546,7 +546,7 @@ impl Bridge {
             "ai_approve" => ai.approve(&sid, &b),
             "ai_secret" => ai.secret(&sid, &b, &c, &d),
             "ai_reject" => ai.reject(&sid, &b, &c),
-            "ai_answer" => ai.answer(&sid, &b, &c),
+            "ai_answer" => ai.answer(&sid, &b, &c).await,
             "ai_stop" => ai.stop(&sid),
             "ai_interrupt" => ai.interrupt(&sid),
             "transfer_stop" => ai.stop_transfers(&sid),

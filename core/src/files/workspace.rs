@@ -385,6 +385,63 @@ pub fn check_original(src: &str) -> Result<PathBuf, PathError> {
     Ok(real)
 }
 
+/// 사용자가 요청이나 답에 적은 내 PC 파일 경로(`D:\...`)를 찾는다. (적은 경로, 쓸 수 있는 실제 경로)
+/// 네트워크 경로(`\\서버`)는 확인만 해도 그 서버에 로그인 정보를 보낼 수 있어 찾지 않는다.
+pub fn typed_files(text: &str, max: usize) -> Vec<(String, Result<PathBuf, PathError>)> {
+    let mut out: Vec<(String, Result<PathBuf, PathError>)> = Vec::new();
+    let (mut at, mut prev) = (0, None);
+    while let Some(c) = text[at..].chars().next().filter(|_| out.len() < max) {
+        let b = &text.as_bytes()[at..];
+        let drive = b.len() > 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && matches!(b[2], b'\\' | b'/');
+        if !drive || prev.is_some_and(|p: char| p.is_ascii_alphanumeric()) {
+            at += c.len_utf8();
+            prev = Some(c);
+            continue;
+        }
+        let path = typed_path(&text[at..], prev);
+        if !out.iter().any(|(p, _)| p == path) {
+            out.push((path.to_string(), check_original(path)));
+        }
+        at += path.len();
+        prev = path.chars().next_back();
+    }
+    out
+}
+
+/// 드라이브 문자로 시작하는 글에서 경로만 잘라 낸다. 따옴표로 감쌌으면 그 안 전체, 아니면 실제로 있는 가장 긴 파일.
+/// `app.war를`처럼 붙여 쓴 조사는 떼지만, `app.log.1`이 없다고 `app.log`를 고르지는 않는다.
+fn typed_path(s: &str, before: Option<char>) -> &str {
+    let line = &s[..s.find(char::is_control).unwrap_or(s.len())];
+    if let Some(end) = before.filter(|q| matches!(q, '"' | '\'' | '`')).and_then(|q| line.find(q)) {
+        return &line[..end];
+    }
+    let end = line
+        .char_indices()
+        .enumerate()
+        .skip(2)
+        .find(|(n, (_, c))| *n >= 400 || "<>\"|?*:`".contains(*c))
+        .map_or(line.len(), |(_, (i, _))| i);
+    let body = &line[..end];
+    let cut = |i: usize| {
+        let last = body[..i].chars().next_back().unwrap_or(' ');
+        let mut rest = body[i..].chars();
+        let edge = match rest.next() {
+            None => true,
+            Some('.') => rest.next().is_none_or(char::is_whitespace),
+            Some(c) => c.is_whitespace() || ",;)]}'".contains(c) || (!c.is_ascii() && last.is_ascii()),
+        };
+        // Windows는 이름 끝의 공백과 점을 무시하므로 그 앞에서 자른 것만 본다
+        edge && !last.is_whitespace() && last != '.'
+    };
+    let ends: Vec<usize> = body.char_indices().map(|(i, _)| i).skip(3).chain([body.len()]).collect();
+    ends.into_iter()
+        .rev()
+        .filter(|i| cut(*i))
+        .map(|i| &body[..i])
+        .find(|p| Path::new(p).is_file())
+        .unwrap_or_else(|| &line[..line.find(char::is_whitespace).unwrap_or(line.len())])
+}
+
 pub fn check_content(p: &Path) -> Result<(), PathError> {
     let Ok(head) = read_head(p, 64 * 1024) else { return perr(tr("파일을 읽을 수 없습니다.", "The file cannot be read.")) };
     if looks_secret_content(&head) {
@@ -435,7 +492,7 @@ impl Workspace {
         let gone = || {
             perr(trf!(
                 "이 채팅에서 쓸 수 있는 파일이 아닙니다: {name} (앱을 끝내면 임시 파일은 지워집니다. 서버 파일이면 다시 \
-                 받고, 내 PC 파일이면 사용자가 파일 탭에서 다시 붙여야 합니다)", "This file is not available in this chat: {name} (temporary files are deleted when the app closes; download a server file again, or ask the user to attach a My PC file again in the file tab)"
+                 받고, 내 PC 파일이면 사용자에게 전체 경로를 물으세요)", "This file is not available in this chat: {name} (temporary files are deleted when the app closes; download a server file again, or ask the user for the full path of a My PC file)"
             ))
         };
         let Some(item) = self.find(&name) else { return gone() };

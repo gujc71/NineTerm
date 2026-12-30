@@ -1408,6 +1408,44 @@ fn picked_files_go_with_the_request_only() {
     });
 }
 
+/// 요청이나 답에 경로를 적으면 첨부 없이 그 파일을 올릴 수 있다. 올리는 것은 승인받는다.
+#[test]
+fn typed_pc_paths_are_attached_and_uploaded_after_approval() {
+    run(async {
+        let (e, fs) = with_remote();
+        e.setup_ai().await;
+        let t = e.connect(json!({})).await;
+        fs.st.borrow_mut().dirs.insert("/srv".into());
+        let war = file(&e, "pc/app.war", b"PK-RAW");
+        let env = file(&e, "pc/.env", b"A=1");
+        let up = || call("upload_file", json!({"local_path": "app.war", "remote_path": "/srv/app.war", "reason": "배포"}));
+        e.script(vec![up(), say("끝")]);
+        e.ok("ai_start", json!([t.sid, format!("\"{}\" 파일을 톰캣에 배포. {}", war.display(), env.display())])).await;
+        let p = t.proposal().await;
+        assert!(remote(&fs, "/srv/app.war").is_none(), "승인 전에는 올리지 않는다");
+        let req = e.p.requests.borrow()[0].1.clone();
+        assert!(req.contains("\"name\":\"app.war\"") && req.contains("not_attached") && !req.contains("PK-RAW"), "{req}");
+        assert!(t.has("tool", "app.war") && t.has("tool", ".env"));
+        sleep(0.6).await;
+        e.ok("ai_approve", json!([t.sid, p["id"]])).await;
+        t.idle(1).await;
+        assert_eq!(remote(&fs, "/srv/app.war").unwrap(), b"PK-RAW");
+        // 질문의 답에 적은 경로
+        let conf = file(&e, "pc/b/site.conf", b"x");
+        e.ok("ai_chat_new", json!([t.sid])).await;
+        e.script(vec![call("ask_user", json!({"question": "파일 경로는?"})), call("file_info", json!({"path": "site.conf"})), say("끝")]);
+        e.ok("ai_start", json!([t.sid, "배포"])).await;
+        wait_for("답 대기", || t.s.state() == S::AwaitingAnswer).await;
+        let q = t.ai("question").pop().unwrap();
+        e.ok("ai_answer", json!([t.sid, q["id"], conf])).await;
+        t.idle(2).await;
+        assert!(e.p.requests.borrow().iter().any(|r| r.1.contains("\"name\":\"site.conf\"")));
+        assert!(!e.p.last().contains("이 채팅에서 쓸 수 있는 파일이 아닙니다"));
+        assert_eq!(t.ai("answer").pop().unwrap()["text"], json!(conf), "화면에는 사용자가 쓴 답만 보인다");
+        t.silent();
+    });
+}
+
 /// [분석]으로 붙인 서버 파일은 요청을 보내면 승인 없이 받은 뒤 AI 작업을 시작한다.
 #[test]
 fn analyze_downloads_server_files_then_starts() {

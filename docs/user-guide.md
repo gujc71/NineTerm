@@ -434,6 +434,8 @@ The app does the computing on your PC, and the AI interprets the results. Whole 
 
 If you send a request with files selected in the SFTP view, without clicking **Analysis**, the AI also works on those files. In this case only the paths of server files are passed on, so the AI needs your approval as usual to read them.
 
+For a file on your PC, you can also write its full path in the request or in your answer to an AI question, without selecting it. Example: `Deploy "D:\build\app.war" to Tomcat`. You are asked to approve before it is uploaded to the server. Folders, secret files and network paths (`\\server\...`) cannot be attached this way. Put the path in quotes if it contains spaces.
+
 ### Viewing results
 
 When there are results, an **Analysis** button appears at the top right. The search conditions and SQL that were run, the result tables and the AI's interpretation are shown in order.
