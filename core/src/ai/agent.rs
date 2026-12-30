@@ -47,6 +47,11 @@ use crate::util::{clen, head, monotonic, tail};
 const WAIT_QUIET: f64 = 1.0;
 /// 한 명령에서 wait_result가 시간 초과된 횟수가 이만큼이면 사용자에게 넘긴다
 const MAX_WAIT_TIMEOUTS: u32 = 3;
+/// AI가 글도 도구 호출도 없이 답했을 때 이어서 다시 요청하는 횟수
+const MAX_EMPTY_RETRIES: u32 = 2;
+/// 빈 응답 뒤 다시 요청할 때만 붙이는 글(대화 기록에는 남기지 않는다)
+const EMPTY_NOTE: &str = "(Note from the app, not the user: your last response was empty, with no text and no tool call. Continue the user's request now: \
+                          call the next tool, or if the work is done, write the answer for the user.)";
 /// 한 작업에서 작업 지침에 어긋나는 제안을 이만큼 돌려보내면 작업을 멈춘다
 const MAX_GUIDE_BLOCKS: u32 = 5;
 /// 제안이 작업 지침에 맞는지 AI에 묻는 시간 상한(초). 넘으면 경고를 붙여 승인받는다
@@ -565,6 +570,7 @@ impl Agent {
         let provider = (self.factory)().map_err(Failure::Provider)?;
         let mut linked = false;
         let mut nudged = None;
+        let mut empty = 0;
         for _ in 0..limits.max_steps {
             self.flush_late();
             let n = context::trim(&mut self.log.borrow_mut(), limits.context_budget);
@@ -572,7 +578,10 @@ impl Agent {
                 self.trimmed.set(self.trimmed.get() + n);
                 self.emit("trim", json!({"count": n}));
             }
-            let (system, log) = (self.system(), self.log.borrow().clone());
+            let (system, mut log) = (self.system(), self.log.borrow().clone());
+            if empty > 0 {
+                log.push(Entry::User { text: EMPTY_NOTE.into(), answer: false, images: vec![] });
+            }
             let ask = tokio::time::timeout(Duration::from_secs_f64(limits.request_timeout), provider.complete(&system, &log, &tools));
             let turn = match self.on(ask).await {
                 Err(_) => return Err(Failure::Cancelled),
@@ -587,6 +596,21 @@ impl Agent {
                 linked = true;
                 self.emit("link", json!({"ok": true})); // AI 제공사 응답 받음(AI 탭 아이콘 표시용)
             }
+            // 작은 로컬 모델은 글도 도구 호출도 없는 빈 응답을 줄 때가 있다. 작업을 마친 것으로 보지 않는다.
+            // 접속 프로그램이 열려 있으면 아래 stay_connected가 맡는다
+            let dialog = self.session.dialog() && self.session.state() == ControlState::AiRunning;
+            if turn.calls.is_empty() && turn.text.trim().is_empty() && !turn.refused && !dialog {
+                if matches!(turn.stop_reason.as_str(), "length" | "max_tokens" | "MAX_TOKENS") {
+                    return Ok(tr("AI가 답을 쓰기 전에 응답 길이 한도에 이르러 작업을 멈췄습니다. 새 채팅에서 다시 요청하거나, Ollama라면 컨텍스트 길이를 늘려 보세요.", "The AI reached its response length limit before writing an answer, so the task was stopped. Try again in a new chat, or for Ollama, increase the context length.").into());
+                }
+                if empty >= MAX_EMPTY_RETRIES {
+                    return Ok(tr("AI가 빈 응답만 보내 작업을 멈췄습니다. 요청이 끝난 것이 아닙니다. 다시 요청하거나 AI 설정에서 다른 모델을 골라 보세요.", "The AI kept sending empty responses, so the task was stopped. Your request was not completed. Try again, or choose another model in AI settings.").into());
+                }
+                empty += 1;
+                self.emit("tool", json!({"name": "empty_reply", "text": trf!("AI가 빈 응답을 보내 다시 요청함 ({empty}/{MAX_EMPTY_RETRIES})", "The AI sent an empty response; asking again ({empty}/{MAX_EMPTY_RETRIES})")}));
+                continue;
+            }
+            empty = 0;
             // AI가 입력 제안에 적은 비밀번호는 대화 기록에 남기지 않는다(도구에는 원래 값을 넘긴다)
             let mut calls = turn.calls.clone();
             for c in calls.iter_mut().filter(|c| c.name == "propose_input") {

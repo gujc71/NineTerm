@@ -1197,6 +1197,35 @@ fn provider_error_and_timeout_return_control() {
     });
 }
 
+/// 작은 로컬 모델이 화면만 읽고 빈 응답을 줘 작업이 아무 말 없이 끝난 일이 있었다.
+#[test]
+fn empty_reply_is_retried_then_reported() {
+    run(async {
+        let e = env(vec![read_screen(10), say(""), say("답입니다.")]).await;
+        e.start("설치된 프로그램 리스트");
+        e.done().await;
+        assert!(e.tool_note("빈 응답") && e.p.last().contains("your last response was empty"));
+        assert_eq!(e.host.kinds("assistant")[0]["text"], "답입니다.");
+        assert!(e.host.kinds("notice").is_empty());
+        assert!(!dump_log(&e.a.log.borrow()).contains("your last response was empty"), "다시 요청하는 글은 대화에 남기지 않는다");
+
+        e.p.requests.borrow_mut().clear();
+        e.p.set(vec![say(""), say(""), say(""), say("부르지 않음")]);
+        e.start("다시");
+        e.done().await;
+        assert_eq!(e.p.requests.borrow().len(), 3);
+        assert!(e.noticed("빈 응답만") && e.writes().is_empty());
+        assert_eq!(e.s.state(), S::User);
+
+        e.p.requests.borrow_mut().clear();
+        e.p.set(vec![with_log(|_| crate::ai::provider::Turn { stop_reason: "length".into(), ..turn("", &[]) })]);
+        e.start("또");
+        e.done().await;
+        assert_eq!(e.p.requests.borrow().len(), 1);
+        assert!(e.noticed("응답 길이 한도"));
+    });
+}
+
 // ---------------------------------------------------------------- Auto 모드
 
 #[test]
