@@ -496,6 +496,18 @@ impl Bridge {
         let (b, c, d, e) = (next(), next(), next(), next());
         let failed = tr("AI 요청을 처리하지 못했습니다.", "Could not process the AI request.");
         match method {
+            // 둘째 인자가 참이면 셸에서 동작하는 것까지 확인한다(AI 요청을 이어서 시작할 때)
+            "apply_shell_marks" if truthy(&b) => {
+                let Some(s) = self.manager.get(&sid) else { return fail(bad_sid_msg()) };
+                if s.apply_and_wait().await {
+                    json!({"ok": true})
+                } else {
+                    fail(tr(
+                        "이 셸에 완료 감지를 적용하지 못해 요청을 시작하지 않았습니다. bash 4.4 이상이나 zsh가 아니면 exit로 나온 뒤 요청하세요.",
+                        "Command tracking could not be applied to this shell, so the request was not started. If it is not bash 4.4 or later or zsh, leave it with exit and make the request again.",
+                    ))
+                }
+            }
             "apply_shell_marks" => match self.manager.get(&sid) {
                 Some(s) if s.apply_integration() => json!({"ok": true}),
                 _ => fail(tr("지금은 적용할 수 없습니다.", "It cannot be applied right now.")),

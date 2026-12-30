@@ -187,6 +187,8 @@ pub struct FakeShell {
     pub line: Vec<u8>,
     /// 입력을 기다리는 프로그램(명령 이름)
     pub asking: Option<String>,
+    /// 안쪽 셸(su)에 있을 때 바깥 셸의 세션 값과 프롬프트
+    pub outer: Option<(Option<String>, String)>,
 }
 
 impl Default for FakeShell {
@@ -199,6 +201,7 @@ impl Default for FakeShell {
             lines: Vec::new(),
             line: Vec::new(),
             asking: None,
+            outer: None,
         }
     }
 }
@@ -301,6 +304,19 @@ impl FakeShell {
         if line.contains("!aNULL") {
             // 실제 bash: 기록 확장 오류는 PROMPT_COMMAND도 거치지 않아 PS1에 든 B만 다시 나온다
             return format!("bash: !aNULL: event not found\r\n{}{}", self.prompt, self.m("B"));
+        }
+        if matches!(line, "su -" | "su dash") {
+            // 안쪽 셸: 바깥 셸의 표시 설정을 물려받지 않는다
+            let start = self.m("C");
+            self.supports_marks = line == "su -";
+            let prompt = std::mem::replace(&mut self.prompt, "root@test:~# ".into());
+            self.outer = Some((self.nonce.take(), prompt));
+            return start + &self.show_prompt();
+        }
+        if line == "exit" && let Some((nonce, prompt)) = self.outer.take() {
+            let start = self.m("C");
+            (self.nonce, self.prompt) = (nonce, prompt);
+            return format!("{start}exit\r\n{}{}", self.m("D;0"), self.show_prompt());
         }
         if matches!(line, "certbot renew" | "ssh-add" | "nc localhost 25" | "more log") {
             self.asking = Some(line.to_string());

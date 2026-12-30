@@ -161,6 +161,24 @@ const NT_EN = {
       'Command tracking: not applied',
     '접속 직후 입력이 먼저 들어와 자동으로 적용하지 않았습니다. 빈 프롬프트에서 [완료 감지 적용]을 누르세요.':
       'Something was typed right after connecting, so it was not applied automatically. Press [Enable command tracking] at an empty prompt.',
+    '이 셸에 완료 감지를 적용할까요?':
+      'Apply command tracking to this shell?',
+    'sudo su, bash, ssh 등으로 연 안쪽 셸로 보입니다. AI가 명령의 끝을 알 수 있게 설정 한 줄을 입력한 뒤 요청을 시작합니다.':
+      'This looks like an inner shell opened with sudo su, bash, ssh, etc. One setup line will be typed so the AI can tell when commands end, and then your request starts.',
+    '지금 프롬프트: {0}':
+      'Current prompt: {0}',
+    '이 셸에만 적용하며 서버 파일은 바꾸지 않습니다.':
+      'It applies to this shell only. No server files are changed.',
+    '셸이 아닌 프로그램의 프롬프트이면 [취소]를 누르세요.':
+      'If this is the prompt of a program that is not a shell, press [Cancel].',
+    '적용하고 시작':
+      'Apply and start',
+    '완료 감지를 적용하지 않아 AI 작업을 시작하지 않았습니다.':
+      'Command tracking was not applied, so the AI task was not started.',
+    '완료 감지: 안쪽 셸에 없음':
+      'Command tracking: not in inner shell',
+    'sudo su, bash, ssh 등으로 연 안쪽 셸로 보입니다. 이 셸에서 AI를 쓰려면 빈 프롬프트에서 [완료 감지 적용]을 누르세요. 셸이 아닌 프로그램이면 누르지 마세요.':
+      'This looks like an inner shell opened with sudo su, bash, ssh, etc. To use the AI in it, click [Enable command tracking] at an empty prompt. Do not click it if this is not a shell.',
     '명령 실행 중…':
       'Running command…',
     ' · {0}초':

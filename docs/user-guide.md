@@ -515,9 +515,12 @@ When a bash (4.4 or later) or zsh prompt appears right after connecting, one set
 | Command tracking: on | The end and exit code of commands are confirmed. |
 | Command tracking: estimating | The end is estimated from the shape of the prompt and idle output. The exit code is unknown. |
 | Command tracking: not applied | Skipped because something was typed right after connecting. |
+| Command tracking: not in inner shell | This looks like an inner shell opened with `sudo su`, `bash`, `ssh`, etc., and tracking has not been applied to it yet. |
 | Command tracking: off | Turned off in the connection settings. |
 
-If it says estimating or not applied, try clicking **Enable command tracking** at an empty prompt. It does not apply to inner shells opened with `sudo -i` or by using `ssh` to reach another server.
+If it says estimating or not applied, try clicking **Enable command tracking** at an empty prompt.
+
+It is not applied automatically to inner shells opened with `sudo su`, `sudo -i`, or by using `ssh` to reach another server. When you make an AI request at an empty prompt, the app asks whether to apply it, and **Apply and start** applies it and then starts your request. You can also apply it beforehand with **Enable command tracking** in the status bar. It has to be applied again each time you open a new inner shell. If the inner shell is not bash 4.4 or later or zsh, leave it with `exit` before making a request. Do not apply it at the prompt of a program that is not a shell. SFTP always uses the server and account you first connected with, regardless of the inner shell.
 
 The app does not treat a result it cannot determine as a success. A pager such as `--More--` does not end the AI task. Approve the `q` (quit) or Space (next page) the AI proposes, or press the key yourself in the terminal, and the AI continues.
 

@@ -1543,6 +1543,10 @@ impl AiService {
             request = if rest.is_empty() { tr("이 스킬의 절차대로 작업하세요.", "Follow the steps of this skill.") } else { rest };
         }
         if let Some(r) = session.busy_reason() {
+            // 안쪽 셸이면 화면이 사용자에게 물어 완료 감지를 적용한 뒤 다시 요청한다
+            if let Some(prompt) = session.inner_prompt() {
+                return Ok(json!({"ok": false, "error": r, "needShell": prompt}));
+            }
             return Ok(fail(r)); // 시작할 수 없으면 고른 파일도 받지 않는다
         }
         let (note, steps) = match self.picked_files(&session, &p, files).await {

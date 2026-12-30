@@ -231,6 +231,66 @@ fn shell_without_marks_falls_back_and_hides_only_setup_echo() {
 }
 
 #[test]
+fn inner_shell_is_reported_and_tracked_after_user_applies() {
+    run(async {
+        let x = shell(FakeShell::default()).await;
+        x.until(MarksState::Active).await;
+        assert!(!x.s.apply_integration(), "이미 동작 중인 셸에는 다시 보내지 않는다");
+        x.s.user_input("su -\r", false);
+        wait_for("안쪽 셸 알림", || x.s.inner_shell.get()).await;
+        assert!(x.s.busy_reason().unwrap().contains("완료 감지 적용"));
+        assert_eq!(x.t.writes.borrow().last().unwrap(), b"su -\r", "저절로 적용하지 않는다");
+        // 치다 만 글자가 있으면 보내지 않는다
+        x.s.user_input("l", false);
+        sleep(0.05).await;
+        assert!(!x.s.apply_integration());
+        x.s.user_input("\x15", false);
+        sleep(0.05).await;
+        assert!(x.s.apply_integration());
+        x.until(MarksState::Active).await;
+        sleep(0.05).await;
+        assert_eq!((x.s.busy_reason(), x.s.inner_shell.get()), (None, false));
+        assert!(!x.sink.text().contains("__nt_n"));
+        x.s.user_input("false\r", false);
+        sleep(0.05).await;
+        assert_eq!(x.ends().last().unwrap(), &("done".to_string(), json!(1)));
+        // 바깥 셸로 돌아와도 이어서 동작한다
+        x.s.user_input("exit\r", false);
+        x.s.user_input("(exit 7)\r", false);
+        sleep(0.05).await;
+        assert_eq!(x.ends().last().unwrap(), &("done".to_string(), json!(7)));
+        assert_eq!(x.s.busy_reason(), None);
+    });
+}
+
+#[test]
+fn inner_shell_without_marks_keeps_outer_tracking() {
+    run(async {
+        let x = shell(FakeShell::default()).await;
+        x.until(MarksState::Active).await;
+        x.s.user_input("su dash\r", false);
+        wait_for("안쪽 셸 알림", || x.s.inner_shell.get()).await;
+        assert!(x.s.apply_integration());
+        assert_eq!(x.s.marks_state(), MarksState::Applying);
+        x.until(MarksState::Active).await;
+        assert!(x.s.busy_reason().is_some(), "끝을 알 수 없는 셸에서는 여전히 시작하지 않는다");
+        x.s.user_input("exit\r", false);
+        sleep(0.05).await;
+        assert_eq!((x.s.busy_reason(), x.s.inner_shell.get()), (None, false));
+    });
+}
+
+#[test]
+fn other_programs_do_not_look_like_a_shell() {
+    for line in ["root@h:/var# ", "[root@h ~]# ", "web01% ", "$ ", "~/a-b$ "] {
+        assert!(looks_like_shell(line), "{line}");
+    }
+    for line in ["postgres=# ", "db-# ", "db(# ", "db=*# ", "45%", "Progress: 12.5%", "mysql> ", ">>> ", "Compiling:"] {
+        assert!(!looks_like_shell(line), "{line}");
+    }
+}
+
+#[test]
 fn disabled_sends_nothing() {
     run(async {
         let x = open_with(FakeTransport::with_shell(FakeShell::default(), 1), "utf-8", false).await;

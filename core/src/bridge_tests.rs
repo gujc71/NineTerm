@@ -202,6 +202,38 @@ impl Env {
     }
 }
 
+#[test]
+fn inner_shell_request_asks_then_applies_and_starts() {
+    run(async {
+        let e = Env::new();
+        e.setup_ai().await;
+        let t = e.connect(json!({})).await;
+        // 적용할 수 없는 셸: 이유를 알리고 시작하지 않는다
+        t.s.user_input("su dash\r", false);
+        sleep(0.1).await;
+        let r = e.call("ai_start", json!([t.sid, "점검", [], []])).await;
+        assert_eq!((&r["ok"], &r["needShell"]), (&json!(false), &json!("root@test:~#")));
+        assert!(e.err("apply_shell_marks", json!([t.sid, true])).await.contains("exit"));
+        t.s.user_input("exit\r", false);
+        t.s.user_input("su -\r", false);
+        sleep(0.1).await;
+        t.t.writes.borrow_mut().clear();
+        // 치다 만 글자가 있으면 적용을 권하지 않는다
+        t.s.user_input("l", false);
+        sleep(0.1).await;
+        let r = e.call("ai_start", json!([t.sid, "점검", [], []])).await;
+        assert_eq!((&r["ok"], &r["needShell"]), (&json!(false), &Value::Null));
+        t.s.user_input("\x15", false);
+        sleep(0.1).await;
+        t.t.writes.borrow_mut().clear();
+        // 묻는 동안에는 아무것도 보내지 않고 AI도 부르지 않는다
+        let r = e.call("ai_start", json!([t.sid, "점검", [], []])).await;
+        assert!(r["needShell"].is_string() && t.t.written().is_empty() && e.configs.borrow().is_empty(), "{r}");
+        e.ok("apply_shell_marks", json!([t.sid, true])).await;
+        e.ok("ai_start", json!([t.sid, "점검", [], []])).await;
+    });
+}
+
 struct Tab<'a> {
     e: &'a Env,
     sid: String,

@@ -52,6 +52,15 @@ pub static DEFAULT_PROMPT_RE: LazyLock<Regex> = LazyLock::new(|| re(r"[$#%>]\s?$
 /// 자동 적용 전에 확인하는 유닉스 셸 프롬프트 모양. '>'는 넣지 않는다
 /// (네트워크 장비, Windows cmd/PowerShell 프롬프트에 셸 코드를 보내지 않기 위해).
 pub static UNIX_PROMPT_RE: LazyLock<Regex> = LazyLock::new(|| re(r"[$#%]\s?$"));
+/// UNIX_PROMPT_RE에 맞지만 셸이 아닌 것: 진행률(45%), psql 프롬프트(db=#, db-#, db(#, db=*#)
+static NOT_SHELL_RE: LazyLock<Regex> = LazyLock::new(|| re(r#"(?:(?:^|[^\w.-])\d+(?:\.\d+)?%|[=(*'"^!-]#)\s?$"#));
+
+/// 명령이 실행 중인데 마지막 줄이 셸 프롬프트 모양인가(sudo su, bash, ssh로 연 안쪽 셸).
+/// 추정일 뿐이므로 사용자에게 알리는 데만 쓰고, 이것만으로 셸 코드를 보내지 않는다.
+pub fn looks_like_shell(line: &str) -> bool {
+    UNIX_PROMPT_RE.is_match(line) && !NOT_SHELL_RE.is_match(line)
+}
+
 /// 출력이 페이저에서 멈춘 모양(--More--, less의 (END)/:, 장비의 'Press any key'). 끝난 것으로 보지 않는다.
 pub static PAGER_RE: LazyLock<Regex> = LazyLock::new(|| {
     re(concat!(

@@ -806,6 +806,9 @@ const nt = (() => {
       T('접속 직후 입력이 먼저 들어와 자동으로 적용하지 않았습니다. 빈 프롬프트에서 [완료 감지 적용]을 누르세요.')],
   };
 
+  const INNER_TEXT = [T('완료 감지: 안쪽 셸에 없음'),
+    T('sudo su, bash, ssh 등으로 연 안쪽 셸로 보입니다. 이 셸에서 AI를 쓰려면 빈 프롬프트에서 [완료 감지 적용]을 누르세요. 셸이 아닌 프로그램이면 누르지 마세요.')];
+
   function cmdText(cmd) {
     if (!cmd) return '';
     if (cmd.running) return T('명령 실행 중…');
@@ -853,12 +856,15 @@ const nt = (() => {
     $('btn-tunnels').textContent = tn.some((t) => t.error) ? T`터널 ${tn.filter((t) => t.on).length}/${tn.length} (오류)` : T`터널 ${tn.filter((t) => t.on).length}/${tn.length}`;
     const mt = !tab.closed && MARK_TEXT[si.marks];
     badge.hidden = !mt;
-    if (mt) { badge.textContent = mt[0]; badge.title = mt[1]; badge.dataset.state = si.marks; }
+    // 안쪽 셸(sudo su 등)의 프롬프트로 보인다: 바깥 셸에만 감지가 켜져 있다
+    const inner = !tab.closed && si.marks === 'active' && !!si.innerShell && si.control === 'USER';
+    if (inner) { badge.textContent = INNER_TEXT[0]; badge.title = INNER_TEXT[1]; badge.dataset.state = 'skipped'; }
+    else if (mt) { badge.textContent = mt[0]; badge.title = mt[1]; badge.dataset.state = si.marks; }
     const ct = tab.closed ? '' : cmdText(si.cmd);
     $('cmd-status').textContent = ct;
     $('cmd-status').classList.toggle('failed', !!(si.cmd && !si.cmd.running &&
       !(si.cmd.status === 'done' && si.cmd.exitCode === 0)));
-    $('btn-apply-marks').hidden = tab.closed || !(si.marks === 'unavailable' || si.marks === 'skipped');
+    $('btn-apply-marks').hidden = tab.closed || !(inner || si.marks === 'unavailable' || si.marks === 'skipped');
     $('telnet-badge').hidden = tab.protocol !== 'telnet';
     updateActivityView(tab);
     updateAnalysisView(tab);
@@ -984,6 +990,10 @@ const nt = (() => {
     else if (ev.type === 'marks') {
       if (typeof ev.sid !== 'string' || !(ev.state in MARK_TEXT)) return;
       info(ev.sid).marks = ev.state;
+      if (ev.sid === activeSid) updateStatus();
+    } else if (ev.type === 'innershell') {
+      if (typeof ev.sid !== 'string') return;
+      info(ev.sid).innerShell = !!ev.on;
       if (ev.sid === activeSid) updateStatus();
     } else if (ev.type === 'command') {
       if (typeof ev.sid !== 'string') return;
@@ -2982,7 +2992,7 @@ const nt = (() => {
 
   // files: 요청에 쓸 파일과 폴더 [{side, path, dir, analyze}]
   let aiStarting = false;   // 붙인 서버 파일을 받는 동안 같은 요청을 두 번 보내지 않게
-  async function startAI(sid, goal, files, images = aiImagesPayload(sid)) {
+  async function startAI(sid, goal, files, images = aiImagesPayload(sid), applied = false) {
     if (aiStarting) { setAIError(sid, T('앞서 보낸 요청의 파일을 받는 중입니다. 끝난 뒤 다시 보내세요.')); return; }
     aiStarting = true;
     setAIError(sid, '');
@@ -3006,8 +3016,32 @@ const nt = (() => {
     }
     updateAIFiles();
     if (res.needConsent) { showConsent(sid, goal, files, images, res); return; }
+    // 안쪽 셸(sudo su 등): 물어보고 완료 감지를 적용한 뒤 같은 요청을 이어서 보낸다(한 번만)
+    if (res.needShell && !applied && sid === activeSid) {
+      if (await applyInnerShell(sid, String(res.needShell))) startAI(sid, goal, files, images, true);
+      return;
+    }
     setAIError(sid, res.error || T('AI 작업을 시작하지 못했습니다.'));
     if (res.needSettings) openAISettings();
+  }
+
+  async function applyInnerShell(sid, prompt) {
+    const ok = await confirmDialog({
+      title: T('이 셸에 완료 감지를 적용할까요?'),
+      lead: T('sudo su, bash, ssh 등으로 연 안쪽 셸로 보입니다. AI가 명령의 끝을 알 수 있게 설정 한 줄을 입력한 뒤 요청을 시작합니다.'),
+      body: [T`접속: ${tabs.get(sid).label}`, { text: T`지금 프롬프트: ${prompt}`, strong: true },
+        T('이 셸에만 적용하며 서버 파일은 바꾸지 않습니다.'),
+        T('셸이 아닌 프로그램의 프롬프트이면 [취소]를 누르세요.')],
+      yes: T('적용하고 시작'), key: 'A',
+    });
+    if (!sinfo.has(sid) || !tabs.has(sid)) return false;
+    if (!ok) { setAIError(sid, T('완료 감지를 적용하지 않아 AI 작업을 시작하지 않았습니다.')); return false; }
+    let r;
+    try { r = await api().apply_shell_marks(sid, true); }
+    catch (_) { r = { ok: false }; }
+    if (!sinfo.has(sid) || !tabs.has(sid)) return false;
+    if (!r.ok) setAIError(sid, r.error || T('AI 작업을 시작하지 못했습니다.'));
+    return r.ok;
   }
 
   $('ai-form').addEventListener('submit', (e) => {

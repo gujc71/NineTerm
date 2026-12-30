@@ -29,7 +29,7 @@ use super::encoding::{Charset, IncrementalDecoder};
 use super::screen::ScreenText;
 use super::session_log::SessionLog;
 use super::shell_marks::{
-    dialog_wait, input_prompt, is_dialog_command, last_line, new_nonce, setup_line, strip_setup_echo, CommandTracker, Completion, Expectation,
+    dialog_wait, input_prompt, is_dialog_command, last_line, looks_like_shell, new_nonce, setup_line, strip_setup_echo, CommandTracker, Completion, Expectation,
     Mark, Mode, Seg, DEFAULT_PROMPT_RE, UNIX_PROMPT_RE,
 };
 use crate::util;
@@ -144,6 +144,11 @@ pub struct Session {
     user_typed: Cell<bool>,
     got_output: Cell<bool>,
     typed_while_applying: Cell<bool>,
+    /// 표시가 없는 안쪽 셸(sudo su 등)의 프롬프트에 있는 것 같다
+    inner_shell: Cell<bool>,
+    inner_task: RefCell<Option<Task>>,
+    /// 설정 줄의 시간 제한. 다시 적용하면 이전 타이머가 새 적용을 끝내지 않게 바꿔 넣는다
+    apply_task: RefCell<Option<Task>>,
     hold: RefCell<Option<String>>,
     flush_task: RefCell<Option<Task>>,
     partial_task: RefCell<Option<Task>>,
@@ -189,6 +194,9 @@ impl Session {
             user_typed: Cell::new(false),
             got_output: Cell::new(false),
             typed_while_applying: Cell::new(false),
+            inner_shell: Cell::new(false),
+            inner_task: RefCell::new(None),
+            apply_task: RefCell::new(None),
             hold: RefCell::new(None),
             flush_task: RefCell::new(None),
             partial_task: RefCell::new(None),
@@ -314,6 +322,57 @@ impl Session {
             }
         }
         self.settle_input(moved_on);
+        self.watch_inner_shell();
+    }
+
+    // ---- 안쪽 셸(sudo su, bash, ssh 등)
+
+    /// 표시가 동작하던 셸 안에서 표시 없는 다른 셸이 프롬프트를 띄운 모양인가.
+    /// 바깥 셸이 보기에는 그 셸을 연 명령이 아직 실행 중이다.
+    fn at_inner_prompt(&self) -> bool {
+        let t = self.tracker.borrow();
+        let s = self.screen.borrow();
+        self.marks_state() == MarksState::Active && t.running() && !s.alt_screen && !s.sensitive
+            && looks_like_shell(&last_line(t.tail()))
+    }
+
+    /// 사용자가 허락하면 완료 감지를 적용할 수 있는 안쪽 셸의 프롬프트 줄. 치다 만 글자가 있으면 None.
+    pub fn inner_prompt(&self) -> Option<String> {
+        let ok = self.shell_integration && self.state() == ControlState::User && self.at_inner_prompt() && !self.line_dirty();
+        ok.then(|| last_line(self.tracker.borrow().tail()).trim().to_string())
+    }
+
+    /// 완료 감지를 적용하고, 이 셸에서 동작하는지 확인될 때까지 기다린다.
+    pub async fn apply_and_wait(&self) -> bool {
+        if !self.apply_integration() {
+            return false;
+        }
+        while !self.closed() && self.marks_state() == MarksState::Applying {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        !self.closed() && self.marks_state() == MarksState::Active && !self.tracker.borrow().running()
+    }
+
+    fn set_inner_shell(&self, on: bool) {
+        if self.inner_shell.replace(on) != on && !self.closed() {
+            self.event(json!({"type": "innershell", "on": on}));
+        }
+    }
+
+    /// 안쪽 셸의 프롬프트에서 출력이 멈추면 화면에 알려 [완료 감지 적용]을 보이게 한다. 저절로 적용하지는 않는다.
+    fn watch_inner_shell(&self) {
+        if !self.at_inner_prompt() {
+            *self.inner_task.borrow_mut() = None;
+            self.set_inner_shell(false);
+        } else if !self.inner_shell.get() {
+            let me = self.me.clone();
+            *self.inner_task.borrow_mut() = Some(Task::spawn(async move {
+                tokio::time::sleep(Duration::from_secs_f64(SETUP_QUIET)).await;
+                if let Some(s) = me.upgrade() {
+                    s.set_inner_shell(s.at_inner_prompt());
+                }
+            }));
+        }
     }
 
     // ---- 실행 중인 프로그램의 입력 대기
@@ -627,6 +686,12 @@ impl Session {
         }
         let t = self.tracker.borrow();
         if t.mode() == Mode::Marks && t.running() {
+            if self.at_inner_prompt() {
+                return Some(tr(
+                    "sudo su, bash, ssh 등으로 연 안쪽 셸로 보입니다. 이 셸에는 완료 감지가 없어 명령의 끝을 알 수 없습니다. 빈 프롬프트에서 상태 표시줄의 [완료 감지 적용]을 누른 뒤 다시 하세요.",
+                    "This looks like an inner shell opened with sudo su, bash, ssh, etc. Command tracking is not set up in it, so the end of commands cannot be detected. At an empty prompt, click [Enable command tracking] in the status bar and try again.",
+                ));
+            }
             return Some(tr("셸에서 다른 프로그램이 실행 중입니다. 끝난 뒤 요청하세요.", "Another program is running in the shell. Make the request after it finishes."));
         }
         if self.line_dirty() {
@@ -767,41 +832,47 @@ impl Session {
         true
     }
 
-    /// 설정 줄을 현재 셸에 보낸다. 사용자가 상태 표시줄 버튼으로 다시 시도할 때도 쓴다.
+    /// 설정 줄을 현재 셸에 보낸다. 사용자가 상태 표시줄 버튼으로 다시 시도하거나 안쪽 셸에 적용할 때도 쓴다.
     pub fn apply_integration(&self) -> bool {
         if self.closed() || !self.shell_integration {
             return false;
         }
-        if !matches!(self.marks_state(), MarksState::Waiting | MarksState::Unavailable | MarksState::Skipped) {
+        let inner = self.at_inner_prompt() && !self.line_dirty();
+        if !inner && !matches!(self.marks_state(), MarksState::Waiting | MarksState::Unavailable | MarksState::Skipped) {
             return false;
         }
+        // 안쪽 셸에 적용하지 못해도 바깥 셸의 표시는 그대로 동작한다
+        let fallback = if inner { MarksState::Active } else { MarksState::Unavailable };
         *self.hold.borrow_mut() = Some(String::new());
         self.typed_while_applying.set(false);
         self.set_marks_state(MarksState::Applying);
+        self.watch_inner_shell();
         let line = setup_line(&self.nonce);
         if !self.ctl(|c| c.send_shell_setup(line.as_bytes())) {
             *self.hold.borrow_mut() = None;
-            self.set_marks_state(MarksState::Unavailable);
+            self.set_marks_state(fallback);
+            self.watch_inner_shell();
             return false;
         }
         let me = self.me.clone();
-        self.tasks.borrow_mut().push(Task::spawn(async move {
+        *self.apply_task.borrow_mut() = Some(Task::spawn(async move {
             tokio::time::sleep(SETUP_TIMEOUT).await;
             if let Some(s) = me.upgrade() {
-                s.apply_timed_out();
+                s.apply_timed_out(fallback);
             }
         }));
         true
     }
 
-    fn apply_timed_out(&self) {
+    fn apply_timed_out(&self, fallback: MarksState) {
         if self.closed() || self.marks_state() != MarksState::Applying {
             return;
         }
         let hold = self.hold.borrow_mut().take();
         // 숨겼던 출력(셸의 오류 등)을 보여 주되, 앱이 넣은 설정 줄의 메아리는 뺀다
         self.queue_without_echo(&hold.unwrap_or_default());
-        self.set_marks_state(MarksState::Unavailable);
+        self.set_marks_state(fallback);
+        self.watch_inner_shell();
     }
 
     /// 잡아 둔 출력에서 설정 줄의 메아리를 빼고 화면에 보낸다.
@@ -858,6 +929,8 @@ impl Session {
             return;
         }
         self.tasks.borrow_mut().clear();
+        *self.apply_task.borrow_mut() = None;
+        *self.inner_task.borrow_mut() = None;
         *self.partial_task.borrow_mut() = None;
         let mut rest = self.hold.borrow_mut().take().unwrap_or_default();
         let end = self.decoder.borrow_mut().decode(b"", true);
