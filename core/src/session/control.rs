@@ -59,6 +59,9 @@ fn same_target_msg() -> &'static str {
 /// 프로그램이 입력을 기다리는 동안에도 제어권을 되찾는 키(Esc, Ctrl+C, Ctrl+Z, Ctrl+\)
 const TAKEOVER_KEYS: [&str; 4] = ["\x1b", "\x03", "\x1a", "\x1c"];
 
+/// AI가 페이저에 보낼 수 있는 키: 다음 쪽, 끝내기. less의 `!명령` 같은 것은 보낼 수 없다.
+const PAGER_KEYS: [&str; 2] = [" ", "q"];
+
 pub type Clock = Rc<dyn Fn() -> f64>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -123,6 +126,8 @@ pub enum InputKind {
     Choice,
     /// nc, telnet처럼 상대와 한 줄씩 주고받는 프로그램이 다음 줄을 기다린다(질문 문구가 없다)
     Dialog,
+    /// 출력이 페이저(--More--, less)에서 멈췄다. AI는 PAGER_KEYS만, Enter 없이 보낼 수 있다
+    Pager,
     /// 줄 끝이 ':'나 '?'인 줄. 질문이 아닐 수도 있다
     Loose,
 }
@@ -656,7 +661,14 @@ impl InputControl {
         let Some(mut payload) = self.charset.encode_strict(command) else {
             return cerr(tr("접속 인코딩으로 보낼 수 없는 문자가 있습니다.", "There are characters that cannot be sent in this connection's encoding."));
         };
-        payload.push(b'\r');
+        if kind == Kind::Input && self.input_wait.as_ref().is_some_and(|w| w.kind == InputKind::Pager) {
+            // 키 하나로 움직이므로 Enter를 붙이지 않는다. 붙이면 페이저가 끝난 뒤 다음 프로그램이나 셸이 받는다
+            if !PAGER_KEYS.contains(&command) {
+                return cerr(tr("페이저에는 q(끝내기)나 공백 한 칸(다음 쪽)만 보낼 수 있습니다.", "Only q (quit) or a single space (next page) can be sent to a pager."));
+            }
+        } else {
+            payload.push(b'\r');
+        }
         let p = Rc::new(Proposal {
             id: self.next_proposal_id(),
             task_id,

@@ -415,21 +415,61 @@ fn timeout_notice_says_command_is_still_running() {
 }
 
 #[test]
-fn pager_prompt_is_not_completion_and_hands_over() {
+fn pager_does_not_end_task_and_ai_key_needs_approval() {
     for marks in [true, false] {
         run(async {
-            let e = env_with(marks, Limits::default(), vec![propose("more log"), wait(5), say("성공했습니다!")]).await;
+            let script = vec![propose("more log"), wait(5), answer("!sh"), answer(" "), wait(5), answer("q"), wait(5), propose("df -h"), wait(5), say("끝")];
+            let e = env_with(marks, Limits::default(), script).await;
+            e.s.set_auto_mode(true); // 페이저의 키는 Auto에서도 묻는다
             e.start("로그 보기");
+            wait_for("키 제안", || e.s.state() == S::AwaitingApproval).await;
+            sleep(60.0).await;
+            assert_eq!(e.writes(), ["more log\r"], "승인 전에는 키를 보내지 않는다");
+            e.approve().await;
             e.approve().await;
             e.done().await;
-            assert_eq!(e.s.state(), S::User);
-            assert_eq!(e.host.audit(1)["status"], "pager");
-            assert_eq!(e.host.kinds("result").last().unwrap()["status"], "pager");
-            assert!(e.noticed("--More--") && e.noticed("Space"));
-            assert!(!e.host.kinds("assistant").iter().any(|a| a["text"] == "성공했습니다!"));
-            assert_eq!(e.writes(), ["more log\r"], "Space 같은 입력은 앱이 대신 보내지 않는다");
+            assert_eq!(e.writes(), ["more log\r", " ", "q", "df -h\r"], "허용한 키만 Enter 없이 보낸다");
+            assert!(e.host.kinds("proposal")[1]["key"] == json!(true));
+            assert_eq!(e.host.audit(2)["sent"], "Space");
+            assert_eq!(e.host.audit(1)["status"], if marks { "done" } else { "estimated" });
         });
     }
+}
+
+#[test]
+fn user_can_page_and_task_continues() {
+    run(async {
+        let e = env(vec![propose("more log"), wait(5), wait(5), propose("df -h"), wait(5), say("끝")]).await;
+        e.start("로그 보기");
+        e.approve().await;
+        wait_for("페이저 안내", || e.noticed("Space")).await;
+        let n = e.p.requests.borrow().len();
+        sleep(30.0).await;
+        for _ in 0..2 {
+            e.s.user_input(" ", false);
+            sleep(5.0).await;
+        }
+        assert_eq!((e.s.state(), e.p.requests.borrow().len()), (S::AiRunning, n), "넘기는 동안 AI를 다시 부르지 않는다");
+        e.s.user_input("q", false);
+        e.approve().await;
+        e.done().await;
+        assert_eq!(e.writes(), ["more log\r", " ", " ", "q", "df -h\r"]);
+        assert_eq!(e.host.audit(1)["status"], "done");
+    });
+}
+
+#[test]
+fn pager_command_is_sent_back_once() {
+    run(async {
+        let bad = "systemctl status x";
+        let e = env(vec![propose(bad), propose("systemctl status x --no-pager"), wait(5), propose(bad), propose(bad), wait(5), say("끝")]).await;
+        e.start("상태");
+        e.approve().await;
+        e.approve().await;
+        e.done().await;
+        assert_eq!(e.writes(), ["systemctl status x --no-pager\r".to_string(), format!("{bad}\r")]);
+        assert_eq!(e.host.kinds("proposal").len(), 2, "돌려보낸 명령은 승인 창에 보이지 않는다");
+    });
 }
 
 #[test]
@@ -1031,13 +1071,13 @@ fn any_guide_rule_is_reviewed_before_approval() {
     run(async {
         // 경로가 아닌 지침도 지키는지 제안마다 따로 확인한다
         let e = env(vec![
-            propose("systemctl restart nginx"), verdict(false, "점검 시간 전 재시작 금지"), propose("systemctl status nginx"), verdict(true, ""), wait(3), say("끝"),
+            propose("systemctl restart nginx"), verdict(false, "점검 시간 전 재시작 금지"), propose("systemctl status nginx --no-pager"), verdict(true, ""), wait(3), say("끝"),
         ]).await;
         *e.a.guide.borrow_mut() = "nginx는 점검 시간에만 재시작할 것\nDB_PASSWORD=abc123".into();
         e.s.set_auto_mode(true);
         e.start("nginx 점검");
         e.done().await;
-        assert_eq!(e.writes(), ["systemctl status nginx\r"], "어긋난 명령은 Auto에서도 보내지 않는다");
+        assert_eq!(e.writes(), ["systemctl status nginx --no-pager\r"], "어긋난 명령은 Auto에서도 보내지 않는다");
         assert_eq!(e.host.kinds("proposal").len(), 1, "어긋난 제안은 승인 창에 띄우지 않는다");
         assert!(e.tool_note("점검 시간 전 재시작 금지"));
         let r = e.p.requests.borrow().clone();

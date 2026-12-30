@@ -337,6 +337,21 @@ pub fn sudo_lookup(command: &str) -> bool {
     })
 }
 
+/// 출력이 길면 페이저를 띄우는 명령(systemctl status, journalctl, git log 등)을 터미널에 바로 출력하는가.
+/// 파이프나 파일로 보내면 페이저가 뜨지 않는다. 모양으로 추정하며, 놓치면 입력 대기로 다룬다.
+pub fn opens_pager(command: &str) -> bool {
+    static RE: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(concat!(
+            r"(?:^|[;&|(])\s*(?:sudo\s+(?:-n\s+)?)?",
+            r"(?![^;&|]*\s(?:--no-pager|-[a-zA-Z]*f[a-zA-Z]*|--follow)(?![\w-]))",
+            r"(?:systemctl(?:\s+-\S+)*\s+(?:status|show|cat|list-[a-z-]+)|journalctl|git(?:\s+-C\s+\S+)?\s+(?:log|diff|show))(?![\w-])",
+            r"[^;&|<>]*(?:2>(?:&1|/dev/null)\s*)?(?=$|;|&&|\|\||\))",
+        ))
+        .unwrap()
+    });
+    RE.is_match(command).unwrap_or(false)
+}
+
 /// 명령을 이어진 조각과 낱말로 나눈다. 치환, 리다이렉션, 와일드카드, 백그라운드 실행처럼 뜻이 달라질 수 있는 것이 있으면 None.
 fn simple_segments(command: &str) -> Option<Vec<Vec<String>>> {
     let mut out = vec![vec![]];
@@ -448,6 +463,23 @@ mod tests {
         assert!(validate_command(&json!("a".repeat(2001))).is_err());
         for v in [json!(null), json!(3), json!(["ls"]), json!({"a": 1})] {
             assert!(validate_command(&v).is_err());
+        }
+    }
+
+    #[test]
+    fn pager_commands() {
+        for c in [
+            "sudo systemctl status tomcat11 || sudo systemctl status tomcat", "systemctl status nginx", "systemctl --user status x 2>&1",
+            "systemctl status a --no-pager; systemctl status b", "journalctl -u nginx -n 50", "cd /x && git log --oneline", "systemctl list-units 2>/dev/null",
+        ] {
+            assert!(opens_pager(c), "{c}");
+        }
+        for c in [
+            "systemctl status nginx --no-pager", "sudo systemctl --no-pager status a || sudo systemctl status b --no-pager", "systemctl status x | head -20",
+            "journalctl -u nginx 2>&1 | tail", "journalctl -fu nginx", "journalctl > /tmp/x", "systemctl restart nginx", "systemctl is-active x",
+            "git --no-pager log", "git status", "ps -ef | grep journalctl", "SYSTEMD_PAGER=cat systemctl status x", "git show-ref",
+        ] {
+            assert!(!opens_pager(c), "{c}");
         }
     }
 

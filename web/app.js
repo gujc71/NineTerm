@@ -2000,7 +2000,7 @@ const nt = (() => {
   const PENDING_CMD = T('승인 대기 중 · 터미널에서 Enter 실행 / Esc 거부');
   const PENDING_INPUT = T('승인 대기 중 · 터미널에서 Enter 보내기 / Esc 거부 / 다른 글자를 치면 직접 답하기');
   const pendingText = (p) => (p.direction ? PENDING_XFER : p.secret ? T('승인 대기 중 · 아래에서 보낼 방법을 고르세요') : p.input ? PENDING_INPUT : PENDING_CMD);
-  const inputText = (s) => (s === '' ? T('(Enter만 보냄)') : s);
+  const inputText = (s) => (s === '' ? T('(Enter만 보냄)') : s === ' ' ? T('(Space 키)') : s);
   const PENDING_XFER = T('승인 대기 중 · [전송] 버튼으로 승인 / Esc 거부 (Enter는 쓰지 않음)');
   function addCard(sid, p) {
     const si = info(sid);
@@ -2139,7 +2139,7 @@ const nt = (() => {
           direction: ev.direction === 'upload' || ev.direction === 'download' ? ev.direction : '',
           detail: ev.detail && typeof ev.detail === 'object' ? ev.detail : null,
           origin: ev.origin === 'user' ? 'user' : 'ai',
-          input: ev.input === true, prompt: t(ev.prompt),
+          input: ev.input === true, key: ev.key === true, prompt: t(ev.prompt),
           secret: ev.secret && typeof ev.secret === 'object' ? { fill: ev.secret.fill === true, given: t(ev.secret.given) } : null,
         };
         if (p.secret) p.command = p.command.replace('{password}', '********');
@@ -2543,7 +2543,7 @@ const nt = (() => {
     const tab = activeSid && tabs.get(activeSid);
     const canAuto = !xfer && !p.input && !p.warnings.length && p.risk !== 'high' && !!(tab && tab.aiEnabled) && !info(activeSid).auto;
     $('prop-q').textContent = p.input ? T('실행 중인 프로그램에 이 입력을 보낼까요?') : xfer ? T('AI가 제안한 파일 전송을 시작할까요?') : T('AI가 제안한 이 명령을 실행할까요?');
-    $('prop-yes-text').textContent = p.input ? T('예, 보내기 (끝에 Enter)') : xfer ? T('예, 전송하기') : T('예, 실행하기');
+    $('prop-yes-text').textContent = p.key ? T('예, 이 키만 보내기 (Enter 없음)') : p.input ? T('예, 보내기 (끝에 Enter)') : xfer ? T('예, 전송하기') : T('예, 실행하기');
     $('prop-opt-auto').hidden = !canAuto;
     // 비밀번호가 든 줄: 보낼 방법을 사용자가 고른다. 터미널의 Enter로는 보내지 않는다
     const sec = p.secret;

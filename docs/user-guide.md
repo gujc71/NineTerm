@@ -519,7 +519,7 @@ When a bash (4.4 or later) or zsh prompt appears right after connecting, one set
 
 If it says estimating or not applied, try clicking **Enable command tracking** at an empty prompt. It does not apply to inner shells opened with `sudo -i` or by using `ssh` to reach another server.
 
-The app does not treat a result it cannot determine as a success. If a pager such as `--More--` appears, the AI stops and hands control to you.
+The app does not treat a result it cannot determine as a success. A pager such as `--More--` does not end the AI task. Approve the `q` (quit) or Space (next page) the AI proposes, or press the key yourself in the terminal, and the AI continues.
 
 ## 14. Security and storage locations
 

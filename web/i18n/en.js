@@ -519,6 +519,10 @@ const NT_EN = {
       'Click an option (after clicking this box, number keys and ↑↓ also work). A password entered here is not sent to the AI or saved, but it may be visible on the terminal screen. Enter in the terminal does not send it.',
     '보내지 못했습니다.':
       'Could not send it.',
+    '(Space 키)':
+      '(Space key)',
+    '예, 이 키만 보내기 (Enter 없음)':
+      'Yes, send only this key (no Enter)',
     '예, 보내기 (끝에 Enter)':
       'Yes, send (followed by Enter)',
     '예, 전송하기':

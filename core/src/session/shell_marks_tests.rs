@@ -103,6 +103,7 @@ fn nonce_and_last_line() {
 fn pager_shapes() {
     for s in ["--More--", "-- More --", "<--- More --->", "(END)", ":", "--More--(45%)", "lines 1-20/300", "lines 1-20 (END)", "Press any key to continue"] {
         assert!(PAGER_RE.is_match(s), "{s}");
+        assert_eq!(input_prompt(s), Some(InputKind::Pager), "{s}");
     }
     for s in ["$ ", "user: ", "more", "sw-01>"] {
         assert!(!PAGER_RE.is_match(s), "{s}");
@@ -122,7 +123,7 @@ fn input_prompt_shapes() {
     ] {
         assert_eq!(input_prompt(s), Some(k), "{s}");
     }
-    for s in ["", "  ", "$ ", "tester@test:~$ ", "sw-01>", "root@x:/# ", "--More--", "(END)", ":", "Press any key to continue", "Downloading 45%", "a (b) c"] {
+    for s in ["", "  ", "$ ", "tester@test:~$ ", "sw-01>", "root@x:/# ", "Downloading 45%", "a (b) c"] {
         assert_eq!(input_prompt(s), None, "{s}");
     }
 }

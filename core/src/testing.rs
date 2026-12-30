@@ -232,6 +232,16 @@ impl FakeShell {
                     self.line.clear();
                     out.extend(format!("\r\x1b[K{}", self.prompt).into_bytes());
                 }
+                b' ' | b'q' if self.asking.as_deref() == Some("more log") => {
+                    // 페이저는 Enter 없이 키 하나로 움직인다
+                    out.extend(b"\r\x1b[K");
+                    if b == b' ' {
+                        out.extend(b"line3\r\n--More--");
+                    } else {
+                        self.asking = None;
+                        out.extend(format!("{}{}", self.m("D;0"), self.show_prompt()).into_bytes());
+                    }
+                }
                 _ => {
                     self.line.push(b);
                     if self.asking.as_deref() != Some("ssh-add") {
@@ -292,7 +302,7 @@ impl FakeShell {
             // 실제 bash: 기록 확장 오류는 PROMPT_COMMAND도 거치지 않아 PS1에 든 B만 다시 나온다
             return format!("bash: !aNULL: event not found\r\n{}{}", self.prompt, self.m("B"));
         }
-        if matches!(line, "certbot renew" | "ssh-add" | "nc localhost 25") {
+        if matches!(line, "certbot renew" | "ssh-add" | "nc localhost 25" | "more log") {
             self.asking = Some(line.to_string());
         }
         match Self::exec(line.trim()) {

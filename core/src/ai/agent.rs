@@ -30,7 +30,7 @@ use super::images;
 use super::provider::{Entry, Image, Provider, ProviderError, ToolCall, ToolResult};
 use super::redact::redact;
 use super::skills::{catalog_block, refresh_log, skill_block, Skill};
-use super::tools::{danger_warnings, dialog_warnings, secret_input, sudo_lookup, tools_for, validate_command, validate_input, validate_options, Allow, Args, ToolSpec, MAX_TEXT_CHARS, RAW_TOOLS, RISKS};
+use super::tools::{danger_warnings, dialog_warnings, opens_pager, secret_input, sudo_lookup, tools_for, validate_command, validate_input, validate_options, Allow, Args, ToolSpec, MAX_TEXT_CHARS, RAW_TOOLS, RISKS};
 use crate::analysis::logs::{detect_encoding, read_range, Enc};
 use crate::analysis::worker;
 use crate::files::transfer::{self as xfer, Plan, TStatus};
@@ -38,7 +38,7 @@ use crate::files::workspace::{check_content, looks_secret_content, Item, Workspa
 use crate::session::control::{lost_msg, ControlError, ControlState, InputKind, InputWait, Kind, withdrawn_msg};
 use crate::session::manager::Session;
 use crate::session::shell_marks::{
-    last_filled_line, last_line, peer_closed, strip_ansi, Expectation, Mode, Status, DEFAULT_PROMPT_RE, PAGER_RE,
+    last_filled_line, peer_closed, strip_ansi, Expectation, Mode, Status, DEFAULT_PROMPT_RE,
 };
 use crate::store::db::TransferRecord;
 use crate::util::{clen, head, monotonic, tail};
@@ -240,6 +240,12 @@ pub struct Agent {
     told_input: Cell<u64>,
     /// 무엇을 입력할지 대화에 크게 알린 입력 대기의 번호
     shown_input: Cell<u64>,
+    /// 지금 명령이 페이저에서 멈춘 것을 AI에 알렸다(AI가 키를 보내면 다시 알린다)
+    pager_told: Cell<bool>,
+    /// 지금 명령의 페이저를 사용자에게 안내했다
+    pager_shown: Cell<bool>,
+    /// --no-pager를 붙이라고 돌려보낸 명령. 그대로 다시 제안하면 막지 않는다
+    pager_advised: RefCell<String>,
     audit_id: Cell<i64>,
     commands: Cell<u32>,
     /// 이 작업에서 지침에 어긋나 돌려보낸 제안 수
@@ -280,6 +286,9 @@ impl Agent {
             waited: Cell::new(0.0),
             told_input: Cell::new(0),
             shown_input: Cell::new(0),
+            pager_told: Cell::new(false),
+            pager_shown: Cell::new(false),
+            pager_advised: RefCell::default(),
             audit_id: Cell::new(0),
             commands: Cell::new(0),
             guide_blocks: Cell::new(0),
@@ -844,6 +853,14 @@ impl Agent {
                 tr("AI가 거부된 명령을 그대로 다시 제안해 작업을 멈췄습니다.", "The AI proposed a rejected command again unchanged, so the task was stopped."),
             );
         }
+        if opens_pager(command) && self.pager_advised.replace(command.to_string()) != command {
+            self.emit("tool", json!({"name": "pager", "text": trf!("페이저가 뜰 수 있어 AI에 돌려보냄(실행하지 않음): {}", "Sent back to the AI because it may open a pager (not run): {}", redact(command))}));
+            return input(tr(
+                "이 명령은 출력이 길면 페이저에서 멈춥니다. 사용자에게 보이지 않았고 실행되지 않았습니다. 페이저를 띄우는 명령마다 \
+                 --no-pager를 붙여(git은 git --no-pager log) 다시 제안하세요. 출력이 길면 | head나 -n으로 줄이세요.",
+                "This command stops at a pager when its output is long. It was not shown to the user and not run. Propose it again with --no-pager on every command that opens a pager (for git: git --no-pager log). Shorten long output with | head or -n.",
+            ));
+        }
         self.check_command_limit()?;
         let mut warnings = danger_warnings(command);
         let plain = warnings.is_empty() || sudo_lookup(command);
@@ -879,6 +896,8 @@ impl Agent {
             "approved" | "auto_approved" => {
                 *self.exp.borrow_mut() = self.session.last_expectation.borrow().clone();
                 self.reset_timeouts();
+                self.pager_told.set(false);
+                self.pager_shown.set(false);
                 self.host.audit_decision(self.audit_id.get(), decision, Some(command));
                 Ok(if auto {
                     tr("Auto 모드에서 자동 승인되어 명령을 터미널에 입력했습니다. wait_result로 결과를 확인하세요.", "Approved automatically in Auto mode and typed into the terminal. Check the result with wait_result.")
@@ -1026,7 +1045,9 @@ impl Agent {
     /// 실행 중인 프로그램에 보낼 입력을 제안한다. Auto 모드에서는 접속 프로그램(nc, telnet 등)의 다음 줄만 묻지 않고 보낸다.
     /// 비밀번호가 든 줄, 앱 경고(삭제 포함), 위험도 높음, (y/N) 같은 질문의 답은 Auto에서도 승인받는다.
     async fn propose_input(&self, tid: u64, args: &Args<'_>) -> Tool {
-        let text = validate_input(args.get("input"))?;
+        // 공백 한 칸은 페이저의 다음 쪽 키다. 페이저가 아니면 아래에서 거부한다
+        let space = args.get("input").as_str() == Some(" ");
+        let text = if space { " " } else { validate_input(args.get("input"))? };
         // 비밀번호가 든 줄은 사용자가 보낼 방법을 고른다. 화면과 기록에는 비밀번호 자리만 보인다
         let secret = secret_input(text)?;
         let text = secret.as_ref().map_or(text, |(t, _)| t.as_str());
@@ -1037,11 +1058,15 @@ impl Agent {
         }
         self.check_command_limit()?;
         // 검토하는 동안 질문이 바뀔 수 있으므로 입력 대기를 확인하기 전에 한다
-        let off_guide = self.check_guide("propose_input", if text.is_empty() { "(Enter only)" } else { text }, reason, None).await?;
+        let off_guide = self.check_guide("propose_input", if text.is_empty() { "(Enter only)" } else if space { "(Space key in a pager)" } else { text }, reason, None).await?;
         // AI가 본 적 없는 새 질문에 옛 답을 보내지 않는다
         let wait = self.session.poll_input_wait(false);
         if wait.as_ref().is_some_and(|w| w.seq != self.told_input.get()) {
             return input(tr("그사이 프로그램의 질문이 바뀌었습니다. wait_result로 새 질문을 먼저 확인하세요.", "The program's question has changed in the meantime. Check the new question with wait_result first."));
+        }
+        let pager = wait.as_ref().is_some_and(|w| w.kind == InputKind::Pager);
+        if space && !pager {
+            return input(tr("공백 한 칸은 페이저에서만 보낼 수 있습니다.", "A single space can only be sent to a pager."));
         }
         let mut warnings = danger_warnings(text);
         warnings.extend(off_guide);
@@ -1062,7 +1087,11 @@ impl Agent {
         });
         let p = p.map_err(|e| e.0)?;
         self.commands.set(self.commands.get() + 1);
-        let shown = if text.is_empty() { "Enter" } else { text };
+        let shown = match text {
+            "" => "Enter",
+            " " => "Space",
+            t => t,
+        };
         // 명령의 결과를 남길 감사 기록 번호(audit_id)는 그대로 두고 입력은 따로 남긴다
         let audit = self.host.audit_proposal(&self.conn_name, &trf!("(입력) {shown}", "(input) {shown}"), reason, risk);
         let (tx, rx) = oneshot::channel();
@@ -1073,7 +1102,7 @@ impl Agent {
         };
         let show = |auto: bool| {
             self.emit("proposal", json!({
-                "id": p.id, "input": true, "prompt": prompt, "command": text, "reason": reason, "risk": risk,
+                "id": p.id, "input": true, "key": pager, "prompt": prompt, "command": text, "reason": reason, "risk": risk,
                 "warnings": warnings, "conn": self.conn_name, "guardMs": self.guard_ms(), "auto": auto,
                 "secret": secret.as_ref().map(|(_, s)| json!({"fill": s.fill, "given": s.given})),
             }));
@@ -1099,6 +1128,7 @@ impl Agent {
         match decision {
             "approved" | "auto_approved" => {
                 self.reset_timeouts();
+                self.pager_told.set(false);
                 self.host.audit_decision(audit, decision, Some(shown));
                 Ok(if auto {
                     tr("Auto 모드에서 자동 승인되어 입력을 프로그램에 보냈습니다. wait_result로 결과를 확인하세요.", "Approved automatically in Auto mode and sent to the program. Check the result with wait_result.")
@@ -1142,27 +1172,28 @@ impl Agent {
         let mut answering = false;
         let begun = monotonic();
         let res = loop {
-            let (res, pager) = {
-                let t = self.session.tracker.borrow();
-                let quiet = monotonic() - t.last_output >= WAIT_QUIET;
-                (t.check(&exp, WAIT_QUIET, &DEFAULT_PROMPT_RE), quiet && PAGER_RE.is_match(&last_line(&strip_ansi(t.tail()))))
-            };
+            let res = self.session.tracker.borrow().check(&exp, WAIT_QUIET, &DEFAULT_PROMPT_RE);
             if res.is_some() || monotonic() >= deadline || !self.alive(tid) {
                 break res;
-            }
-            if pager {
-                return self.pager(&exp);
             }
             match self.session.poll_input_wait(false) {
                 Some(w) => {
                     if w.seq != self.told_input.get() {
                         self.told_input.set(w.seq);
                         self.reset_timeouts();
-                        if w.kind != InputKind::Secret {
+                        // 사용자가 직접 넘기고 있는 페이저는 쪽마다 AI를 부르지 않는다
+                        let paging = w.kind == InputKind::Pager && self.pager_told.replace(true);
+                        if w.kind != InputKind::Secret && !paging {
                             return Ok(self.input_needed(&exp, &w));
+                        }
+                        if paging {
+                            continue;
                         }
                         let t = tr("명령이 비밀번호 같은 입력을 기다림. 사용자가 터미널에 직접 입력하면 이어서 진행", "The command is waiting for input such as a password. The task continues once you type it in the terminal");
                         self.emit("tool", json!({"name": "input_wait", "text": t}));
+                    } else if w.kind == InputKind::Pager && !self.pager_shown.replace(true) {
+                        let t = tr("출력이 --More-- 같은 페이저에서 멈춰 기다리고 있습니다. 터미널에서 Space(다음 쪽)나 q(끝내기)를 누르면 AI가 이어서 진행합니다.", "The output stopped at a pager such as --More--. Press Space (next page) or q (quit) in the terminal and the AI continues.");
+                        self.emit("notice", json!({"text": t}));
                     } else if w.kind == InputKind::Dialog && !w.typing && monotonic() - begun >= 5.0 {
                         if peer_closed(&exp.so_far()) {
                             // 상대가 끊었는데 프로그램만 남았다. 기다려도 아무 일도 없으므로 AI에 다시 알리고, 되풀이되면 끝낸다
@@ -1180,7 +1211,7 @@ impl Agent {
                     if w.kind != InputKind::Loose || w.typing {
                         deadline = monotonic() + timeout;
                     }
-                    answering = true;
+                    answering = w.kind != InputKind::Pager;
                 }
                 None if std::mem::take(&mut answering) => {
                     let t = tr("프로그램이 입력을 받아 명령이 이어짐", "The program received input and the command continues");
@@ -1224,6 +1255,9 @@ impl Agent {
     fn input_needed(&self, exp: &Rc<Expectation>, w: &InputWait) -> String {
         if w.kind == InputKind::Dialog || w.line.trim().is_empty() {
             return self.next_line_needed(exp);
+        }
+        if w.kind == InputKind::Pager {
+            return self.pager_waiting(exp);
         }
         let line = &w.line;
         let t = trf!("명령이 입력을 기다리는 것으로 보임: {}", "The command seems to be waiting for input: {}", redact(line.trim()));
@@ -1341,20 +1375,16 @@ impl Agent {
         ended(ai, tr("명령이 끝났는지 판단하지 못했습니다. 화면을 확인한 뒤, 이어서 진행하려면 결과를 알려 주며 다시 요청하세요.", "Could not determine whether the command finished. Check the screen, then make a new request that says what happened if you want to continue."))
     }
 
-    /// 출력이 --More-- 같은 페이저에서 멈췄다: 끝난 것으로 보지 않고 사용자에게 넘긴다.
-    fn pager(&self, exp: &Rc<Expectation>) -> Tool {
-        let out = exp.so_far();
-        self.forget_command(exp);
-        self.host.audit_result(self.audit_id.get(), "pager", None);
-        self.emit("result", json!({"status": "pager", "exitCode": null}));
-        ended(
-            trf!(
-                "출력이 페이저(--More-- 등)에서 멈춰 작업을 사용자에게 넘겼습니다. 명령은 끝나지 않았습니다. \
-                 다음에는 페이징을 끄는 명령(예: terminal length 0)이나 | head, --no-pager를 쓰세요.\n{}", "The output stopped at a pager (--More-- etc.), so the task was handed to the user. The command has not finished. Next time use a command that turns paging off (e.g. terminal length 0), | head, or --no-pager.\n{}",
-                untrusted(tr("멈추기 전까지의 출력", "Output before stopping"), &self.output(&out))
-            ),
-            tr("출력이 --More-- 같은 페이저에서 멈췄습니다. 터미널에서 Space(다음 쪽)나 q(끝내기)를 직접 누르세요. \
-             이어서 하려면 다시 요청하세요.", "The output stopped at a pager such as --More--. Press Space (next page) or q (quit) in the terminal yourself. Make a new request to continue."),
+    /// 출력이 --More-- 같은 페이저에서 멈췄다. 작업을 끝내지 않고 AI가 키를 제안하거나 사용자가 직접 누르게 한다.
+    fn pager_waiting(&self, exp: &Rc<Expectation>) -> String {
+        let t = tr("출력이 페이저(--More-- 등)에서 멈춤. AI가 이어 갈 방법을 정함", "The output stopped at a pager (--More-- etc.). The AI decides how to continue");
+        self.emit("tool", json!({"name": "input_wait", "text": t}));
+        trf!(
+            "출력이 페이저(--More--, less 등)에서 멈췄고 명령은 끝나지 않았습니다. 성공으로 간주하지 마세요. 작업을 끝내지 말고 \
+             이어 가세요: 지금까지의 출력으로 충분하면 propose_input으로 q(끝내기)를, 더 봐야 하면 공백 한 칸(다음 쪽)을 제안한 뒤 \
+             wait_result를 부릅니다(Enter 없이 그 키만 전송됨). 다음부터는 페이징을 끄는 명령(예: terminal length 0)이나 \
+             | head, --no-pager를 쓰세요.\n{}", "The output stopped at a pager (--More--, less, etc.) and the command has not finished. Do not assume it succeeded. Do not end the task; continue: if the output so far is enough, propose q (quit) with propose_input, or a single space (next page) if you need more, then call wait_result (only that key is sent, without Enter). From now on use a command that turns paging off (e.g. terminal length 0), | head, or --no-pager.\n{}",
+            untrusted(tr("지금까지의 출력", "Output so far"), &self.output(&exp.so_far()))
         )
     }
 

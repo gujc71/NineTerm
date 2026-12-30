@@ -96,7 +96,7 @@
   },
   {
    "name": "propose_input",
-   "description": "Propose ONE line of input for the running command after wait_result reported that it is waiting for input (e.g. '(R)etry/(C)ancel:', or the next protocol line for nc/telnet). The user approves it (in Auto mode the app itself may approve plain lines for a connected client such as nc or telnet; mark lines that delete or irreversibly change data as high risk). If approved it is typed exactly as given followed by Enter; then call wait_result. Not for new shell commands, and never with a real password, token or other secret: for a line that needs a password write the placeholder {password} there and the app asks the user for it.",
+   "description": "Propose ONE line of input for the running command after wait_result reported that it is waiting for input (e.g. '(R)etry/(C)ancel:', or the next protocol line for nc/telnet). The user approves it (in Auto mode the app itself may approve plain lines for a connected client such as nc or telnet; mark lines that delete or irreversibly change data as high risk). If approved it is typed exactly as given followed by Enter; then call wait_result. At a pager (--More--, less) only `q` or a single space is allowed and it is sent without Enter. Not for new shell commands, and never with a real password, token or other secret: for a line that needs a password write the placeholder {password} there and the app asks the user for it.",
    "schema": {
     "type": "object",
     "properties": {

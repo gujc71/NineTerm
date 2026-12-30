@@ -70,10 +70,12 @@ static CHOICE_RE: LazyLock<Regex> = LazyLock::new(|| {
 });
 static LOOSE_RE: LazyLock<Regex> = LazyLock::new(|| re(r"[^\s:：?？][^\n]*[:：?？]\s*$"));
 
-/// 끝나지 않은 마지막 줄이 입력을 묻는 모양인가. 모양으로 추정할 뿐이며 페이저는 따로 다룬다.
+/// 끝나지 않은 마지막 줄이 입력을 묻는 모양인가. 모양으로 추정할 뿐이다.
 pub fn input_prompt(line: &str) -> Option<InputKind> {
-    if line.trim().is_empty() || clen(line) > 400 || PAGER_RE.is_match(line) {
+    if line.trim().is_empty() || clen(line) > 400 {
         None
+    } else if PAGER_RE.is_match(line) {
+        Some(InputKind::Pager)
     } else if super::screen::asks_secret(line) {
         Some(InputKind::Secret)
     } else if CHOICE_RE.is_match(line) {
@@ -132,7 +134,7 @@ pub fn peer_closed(out: &str) -> bool {
 pub fn dialog_wait(out: &str, line: &str, typing: bool) -> Option<(InputKind, f64)> {
     let last = last_filled_line(out);
     if PAGER_RE.is_match(line) || last.starts_with("Trying ") {
-        return None; // 페이저는 따로 다루고, 접속 중이면 아직 입력을 받지 않는다
+        return None; // 페이저는 input_prompt가 찾고, 접속 중이면 아직 입력을 받지 않는다
     }
     if SECRET_REPLY_RE.is_match(&last) {
         return Some((InputKind::Secret, 0.5));
