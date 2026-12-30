@@ -4,6 +4,8 @@ English | [한국어](README_ko.md)
 
 **A Windows SSH and Telnet app where you and the AI share one terminal session.** The AI runs commands in the terminal you are looking at, not over a separate connection, and you can approve them or step in at any time.
 
+![The AI explains the result of a command run in the shared terminal](docs/images/en/ai-result.png)
+
 ## Highlights
 
 1. **Runs only after approval**: Not a single character of a command the AI proposes reaches the server before you approve it, and exactly the approved text is sent.
