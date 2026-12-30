@@ -933,7 +933,63 @@ fn mask_stop_and_auto() {
         e.ok("ai_stop", json!([t.sid])).await;
         assert_eq!(t.t.written(), b"\x03");
         let t2 = e.connect(json!({})).await;
-        assert!(!t2.s.auto_mode(), "접속할 때마다 Manual로 시작한다");
+        assert!(!t2.s.auto_mode(), "다른 접속은 Manual로 시작한다");
+    });
+}
+
+#[test]
+fn auto_is_remembered_per_connection() {
+    async fn auto(e: &Env, id: i64) -> (String, bool) {
+        let sid = e.ok("connect", json!([id, {}])).await["sid"].as_str().unwrap().to_string();
+        let on = e.b.manager.get(&sid).unwrap().auto_mode();
+        (sid, on)
+    }
+    run(async {
+        let e = Env::new();
+        let (a, b) = {
+            let (a, b) = (e.connect(json!({"name": "a"})).await, e.connect(json!({"name": "b"})).await);
+            assert!(!a.s.auto_mode() && !b.s.auto_mode(), "기본은 Manual");
+            assert_eq!(e.call("ai_set_auto", json!([a.sid, true])).await, json!({"ok": true, "auto": true, "saved": true}));
+            e.ok("ai_chat_new", json!([a.sid])).await;
+            assert!(a.s.auto_mode(), "새 채팅에서도 유지한다");
+            assert!(!b.s.auto_mode());
+            (a.id, b.id)
+        };
+        let e = e.restart().await;
+        assert!(!auto(&e, b).await.1, "다른 접속으로 번지지 않는다");
+        let (sid, on) = auto(&e, a).await;
+        assert!(on, "앱을 다시 켜도 유지한다");
+        // Manual로 바꾼 것도 유지한다
+        e.ok("ai_set_auto", json!([sid, false])).await;
+        let e = e.restart().await;
+        let (sid, on) = auto(&e, a).await;
+        assert!(!on);
+        // 이름만 바꾸면 유지하고, 가리키는 서버가 바뀌면 Manual로 돌아간다
+        e.ok("ai_set_auto", json!([sid, true])).await;
+        let mut c = e.ok("list_connections", json!([])).await["items"].as_array().unwrap().iter().find(|c| c["id"] == a).unwrap().clone();
+        c["savePassword"] = true.into();
+        c["password"] = PASSWORD.into();
+        c["name"] = "a2".into();
+        e.ok("save_connection", json!([c])).await;
+        assert!(auto(&e, a).await.1);
+        // AI를 끈 접속에는 켜지 않는다
+        c["aiEnabled"] = false.into();
+        e.ok("save_connection", json!([c])).await;
+        assert!(!auto(&e, a).await.1);
+        c["aiEnabled"] = true.into();
+        c["host"] = "other-host".into();
+        e.ok("save_connection", json!([c])).await;
+        assert!(!e.b.db.get_settings().unwrap().contains_key(&prefs::auto_key(a)));
+        assert!(!auto(&e, a).await.1);
+        // 예전 서버에 연결된 탭에서 켜도 새 서버에 남기지 않는다
+        e.ok("ai_set_auto", json!([sid, true])).await;
+        assert!(!auto(&e, a).await.1);
+        // 접속을 지우면 함께 지우고, 지운 접속의 열린 탭에서 켜도 남기지 않는다
+        let (sid, _) = auto(&e, b).await;
+        e.ok("ai_set_auto", json!([sid, true])).await;
+        e.ok("delete_connection", json!([b])).await;
+        e.ok("ai_set_auto", json!([sid, true])).await;
+        assert!(!e.b.db.get_settings().unwrap().contains_key(&prefs::auto_key(b)));
     });
 }
 

@@ -2724,7 +2724,9 @@ const nt = (() => {
           T('nc, telnet 등으로 접속한 동안 AI가 보내는 줄(메일 발송 포함)도 묻지 않고 보냅니다. 비밀번호가 든 줄, 메일·파일 삭제, (y/N) 같은 질문의 답은 계속 묻습니다.'),
           { text: T('경고 검사는 완벽하지 않습니다. 서버 출력 속 문장에 속은 AI가 경고 없는 명령을 실행할 수 있습니다.'), strong: true },
           T('실행 중에도 아무 키나 누르면 AI의 다음 행동을 막고, 기록에는 \'자동 승인\'으로 남습니다.'),
-          T('이 탭에만 적용되며, 다시 접속하면 직접 승인으로 돌아갑니다.'),
+          tab && tab.connId
+            ? T('이 접속에 저장되어, 직접 승인으로 바꿀 때까지 새 채팅, 다시 접속, 앱을 다시 켠 뒤에도 유지됩니다.')
+            : T('저장하지 않은 접속이라 이 탭에만 적용되며, 다시 접속하면 직접 승인으로 돌아갑니다.'),
         ],
         yes: T('위험을 알고 켜기'), key: 'T', danger: true, again: true,
       });
@@ -2732,7 +2734,10 @@ const nt = (() => {
       if ($('confirm-again').checked) await saveAutoNotice(true);
     }
     const res = await api().ai_set_auto(sid, on);
-    if (res.ok) info(sid).auto = !!res.auto;
+    if (res.ok) {
+      info(sid).auto = !!res.auto;
+      if (res.saved === false) notify(T('승인 방식을 저장하지 못했습니다. 다음에 접속하면 이전 방식으로 시작할 수 있습니다.'), 'warn');
+    }
     else setAIError(sid, res.error || T('모드를 바꾸지 못했습니다.'));
     updateStatus();
   }

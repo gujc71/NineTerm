@@ -616,6 +616,13 @@ impl Bridge {
         if !used.is_empty() {
             return fail(jump_used_msg(&used));
         }
+        // 다른 서버를 가리키게 되면 예전 서버에서 켠 자동 승인을 물려받지 않는다
+        if let Some(o) = old.as_ref().filter(|o| !o.same_server(&profile))
+            && let Err(e) = self.db.delete_setting(&prefs::auto_key(o.id.unwrap_or_default()))
+        {
+            log::error!("reset auto failed: {e}");
+            return fail(tr("접속 정보를 저장하지 못했습니다.", "Could not save the connection."));
+        }
         let saved = self.db.save_connection(profile);
         let p = match saved {
             Ok(p) => p,
@@ -1044,6 +1051,7 @@ impl Bridge {
             match b.manager.open_session(transport, &prof.name, &prof.encoding, prof.shell_integration).await {
                 Ok(s) => {
                     b.ai.register(&s.sid, prof);
+                    b.ai.restore_auto(&s.sid);
                     let mut warning = String::new();
                     for u in used.iter().filter(|u| u.remember && !u.typed.is_empty()) {
                         if let Err(e) = b.secrets.set(u.id, u.kind, &u.typed) {

@@ -555,8 +555,12 @@ const NT_EN = {
       'Warning checks are not perfect. An AI deceived by text in server output could run a command that has no warning.',
     '실행 중에도 아무 키나 누르면 AI의 다음 행동을 막고, 기록에는 \'자동 승인\'으로 남습니다.':
       'Pressing any key still prevents the AI\'s next action, and the log records these as \'Auto-approved\'.',
-    '이 탭에만 적용되며, 다시 접속하면 직접 승인으로 돌아갑니다.':
-      'This applies to this tab only and returns to manual approval when you reconnect.',
+    '이 접속에 저장되어, 직접 승인으로 바꿀 때까지 새 채팅, 다시 접속, 앱을 다시 켠 뒤에도 유지됩니다.':
+      'This is saved for this connection and stays on in new chats, after reconnecting and after restarting the app, until you switch back to manual approval.',
+    '저장하지 않은 접속이라 이 탭에만 적용되며, 다시 접속하면 직접 승인으로 돌아갑니다.':
+      'This connection is not saved, so this applies to this tab only and returns to manual approval when you reconnect.',
+    '승인 방식을 저장하지 못했습니다. 다음에 접속하면 이전 방식으로 시작할 수 있습니다.':
+      'Could not save the approval mode. The next connection may start with the previous mode.',
     '위험을 알고 켜기':
       'I understand the risk, turn on',
     '모드를 바꾸지 못했습니다.':
@@ -2357,8 +2361,8 @@ const NT_EN = {
       'Run this command?',
     '예':
       'Yes',
-    '예, 이 탭에서는 경고 없는 명령을 묻지 않기 (자동 승인)':
-      'Yes, and don\'t ask for commands without warnings in this tab (auto-approve)',
+    '예, 이 접속에서는 앞으로 경고 없는 명령을 묻지 않기 (자동 승인)':
+      'Yes, and from now on don\'t ask for commands without warnings on this connection (auto-approve)',
     '비밀번호를 입력해 보내기':
       'Enter the password and send',
     '터미널에 직접 입력하기':

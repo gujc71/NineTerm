@@ -1802,12 +1802,36 @@ impl AiService {
         })
     }
 
-    /// Auto 모드(경고 없는 명령과 sudo 조회 자동 승인) 켜기/끄기. 이 세션에만 적용되고 저장하지 않는다.
+    /// Auto 모드(경고 없는 명령과 sudo 조회 자동 승인) 켜기/끄기. 저장된 접속이면 기억해 다음 접속 때 되살린다.
+    /// 이미 열려 있는 다른 탭은 바꾸지 않는다. saved가 false면 저장하지 못한 것이다.
     pub fn set_auto(&self, sid: &str, on: &Value) -> Value {
+        let on = *on == true;
         self.with_session(sid, |s| {
-            s.set_auto_mode(*on == true);
-            json!({"ok": true, "auto": s.auto_mode()})
+            s.set_auto_mode(on);
+            let saved = self.profile(sid).and_then(|p| Some((p.id?, p))).is_none_or(|(id, p)| {
+                let key = prefs::auto_key(id);
+                let r = match self.db.get_connection(id) {
+                    // 접속한 뒤 다른 서버로 고친 접속에는 켠 것을 남기지 않는다
+                    Ok(Some(now)) if on && now.same_server(&p) => self.db.set_settings([(key, "1")]),
+                    Ok(_) => self.db.delete_setting(&key),
+                    Err(e) => Err(e),
+                };
+                r.inspect_err(|e| log::error!("set_auto failed: {e}")).is_ok()
+            });
+            json!({"ok": true, "auto": s.auto_mode(), "saved": saved})
         })
+    }
+
+    /// 새로 접속한 세션에 이 접속의 마지막 승인 방식을 되살린다. 읽지 못하면 Manual이다.
+    /// 접속하는 동안 접속 정보가 바뀌었을 수 있으므로 실제로 접속한 서버와 지금 저장된 서버가 같을 때만 켠다.
+    pub fn restore_auto(&self, sid: &str) {
+        let Some(p) = self.profile(sid).filter(|p| p.ai_enabled) else { return };
+        let Some(id) = p.id else { return };
+        let same = matches!(self.db.get_connection(id), Ok(Some(now)) if now.same_server(&p));
+        let on = same && self.db.get_settings().is_ok_and(|s| s.get(&prefs::auto_key(id)).is_some_and(|v| v == "1"));
+        if let (true, Some(s)) = (on, self.manager.get(sid)) {
+            s.set_auto_mode(true);
+        }
     }
 
     pub fn set_mask(&self, sid: &str, on: &Value) -> Value {

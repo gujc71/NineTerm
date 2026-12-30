@@ -156,6 +156,11 @@ pub fn conn_key(id: i64) -> String {
     format!("ui.conn.{id}")
 }
 
+/// AI 승인 방식. 자동 승인(Auto)을 켜 둔 접속에만 "1"이 있고, 접속을 지우거나 가리키는 서버를 바꾸면 지운다.
+pub fn auto_key(id: i64) -> String {
+    format!("ui.auto.{id}")
+}
+
 /// Windows Terminal의 색 구성표와 같은 이름을 쓴다.
 const COLORS: [&str; 20] = [
     "background", "foreground", "cursorColor", "selectionBackground", "black", "red", "green", "yellow", "blue",

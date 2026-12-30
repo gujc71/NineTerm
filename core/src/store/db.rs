@@ -89,6 +89,11 @@ impl ConnectionProfile {
         self.protocol == "ssh"
     }
 
+    /// 같은 서버에 같은 사용자로, 같은 길로 접속하는가(이름이나 화면 설정은 보지 않는다)
+    pub fn same_server(&self, o: &Self) -> bool {
+        (&self.protocol, &self.host, self.port, &self.username, self.ext.jump) == (&o.protocol, &o.host, o.port, &o.username, o.ext.jump)
+    }
+
     pub fn label(&self) -> String {
         if let Some(s) = &self.ext.serial {
             return format!("{} ({})", self.host, s.baud);
@@ -379,6 +384,7 @@ impl Database {
     pub fn delete_connection(&self, id: i64) -> Res<bool> {
         let gone = self.conn.execute("DELETE FROM connections WHERE id = ?", [id])? > 0;
         self.delete_setting(&super::prefs::conn_key(id))?;
+        self.delete_setting(&super::prefs::auto_key(id))?;
         Ok(gone)
     }
 

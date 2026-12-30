@@ -114,7 +114,7 @@ When you are asked for a password, turning on **Save after successful authentica
 
 The name of a disconnected tab is struck through. Press Enter or `Ctrl+Shift+R`, or click **Reconnect**, to connect again in the same tab. Enter is ignored for about 1 second right after the disconnection.
 
-The previous screen stays, but on the server it is a **new shell**. Commands that were running and AI tasks do not continue, and the AI approval mode returns to manual.
+The previous screen stays, but on the server it is a **new shell**. Commands that were running and AI tasks do not continue, but the AI approval mode is kept (unsaved connections return to Manual).
 
 ### Copy, paste and text size
 
@@ -184,7 +184,7 @@ The approval box shows the connection name, the full command, the reason and the
 | Choice | How | Result |
 |---|---|---|
 | **Yes, run** | Press Enter in the terminal, or click it in the approval box | Runs the command exactly as shown. |
-| **Yes, and don't ask for commands without warnings in this tab** | Click it in the approval box | Runs the command and turns on [auto-approve](#auto-approve-auto). |
+| **Yes, and from now on don't ask for commands without warnings on this connection** | Click it in the approval box | Runs the command and turns on [auto-approve](#auto-approve-auto). |
 | **No, tell the AI what to do differently** | Press Esc, or click it in the approval box and type a reason | Sends nothing and returns control to you. |
 
 - To prevent accidents, a proposal cannot be approved for about 0.5 seconds after it appears. Line breaks in pasted text do not count as approval either.
@@ -250,7 +250,8 @@ Choose **Manual** or **Auto-approve** next to the send button. The default is Ma
 | File transfers by the AI | Asks | Asks |
 
 - A risk notice appears when you turn it on. If you chose **Don't show again**, you can bring it back in AI settings.
-- It is turned on per tab, and **AI auto-approve** is shown in the status bar while it is on. Reconnecting returns to Manual.
+- Your choice is remembered for each connection and stays in new chats, after reconnecting and after restarting the app. **AI auto-approve** is shown in the status bar while it is on.
+- Changing the connection's address, port, username, protocol or jump host returns it to Manual. Unsaved connections are not remembered.
 - An AI deceived by server output could run a command that has no warning. **Use Manual on important servers.**
 
 ### Hiding the screen from the AI
