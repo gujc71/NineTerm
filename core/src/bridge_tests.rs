@@ -690,6 +690,42 @@ fn connection_ui_is_kept_per_connection_and_removed_with_it() {
 }
 
 #[test]
+fn remote_history_is_kept_per_connection_and_removed_with_it() {
+    run(async {
+        let e = Env::new();
+        let mut ids = vec![];
+        for name in ["web", "db"] {
+            let c = json!([{"name": name, "host": name, "username": "u", "auth": "password"}]);
+            ids.push(e.ok("save_connection", c).await["item"]["id"].clone());
+        }
+        let (web, db) = (&ids[0], &ids[1]);
+        for i in 0..12 {
+            e.ok("add_remote_history", json!([web, format!("/srv/d{i}")])).await;
+        }
+        e.ok("add_remote_history", json!([web, "/srv/d5"])).await;
+        let want = e.ok("add_remote_history", json!([web, "/srv/D5"])).await["items"].clone();
+        // 최근 것이 앞, 같은 폴더는 하나만, 대소문자가 다르면 다른 폴더
+        assert_eq!(want, json!(["/srv/D5", "/srv/d5", "/srv/d11", "/srv/d10", "/srv/d9", "/srv/d8", "/srv/d7", "/srv/d6", "/srv/d4", "/srv/d3"]));
+        for bad in [json!("srv"), json!(""), Value::Null, json!(5), json!("/a\x1b[2J"), json!("/a\nb"), json!(format!("/{}", "x".repeat(5000)))] {
+            assert_eq!(e.call("add_remote_history", json!([web, bad])).await["ok"], false);
+        }
+        // 저장하지 않은 접속은 남기지 않는다
+        for id in [Value::Null, json!(0), json!(9999)] {
+            assert_eq!(e.call("add_remote_history", json!([id, "/etc"])).await["ok"], false);
+            assert_eq!(e.call("get_remote_history", json!([id])).await["ok"], false);
+        }
+        let e = e.restart().await;
+        assert_eq!(e.ok("get_remote_history", json!([web])).await["items"], want);
+        assert_eq!(e.ok("get_remote_history", json!([db])).await["items"], json!([]));
+        assert_eq!(e.ok("get_local_history", json!([])).await["items"], json!([]));
+        let key = prefs::remote_history_key(web.as_i64().unwrap());
+        assert!(e.b.db.get_settings().unwrap().contains_key(&key));
+        e.ok("delete_connection", json!([web])).await;
+        assert!(!e.b.db.get_settings().unwrap().contains_key(&key));
+    });
+}
+
+#[test]
 fn page_cannot_call_window_methods() {
     assert!(METHODS.iter().all(|m| !m.starts_with("host_")));
     run(async {

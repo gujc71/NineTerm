@@ -384,6 +384,7 @@ impl Database {
     pub fn delete_connection(&self, id: i64) -> Res<bool> {
         let gone = self.conn.execute("DELETE FROM connections WHERE id = ?", [id])? > 0;
         self.delete_setting(&super::prefs::conn_key(id))?;
+        self.delete_setting(&super::prefs::remote_history_key(id))?;
         self.delete_setting(&super::prefs::auto_key(id))?;
         Ok(gone)
     }

@@ -4597,6 +4597,7 @@ const nt = (() => {
     st.loading = false;
     if (res && res.ok) {
       if (side === 'local' && res.path && !noRemember) fvRememberLocal(res.path);
+      if (side === 'remote' && res.path) fvRememberRemote(tab, res.path);
       st.path = res.path;
       st.parent = res.parent;
       st.entries = Array.isArray(res.entries) ? res.entries : [];
@@ -4712,7 +4713,7 @@ const nt = (() => {
     $('fv-compare').disabled = !fvCanCompare(tab);
     pane.querySelector('.fv-analyze').hidden = !live || !tab.aiEnabled || !st.entries.some((e) => fvForAI(e) && st.sel.has(e.name));
     if (side === 'remote') {
-      pane.querySelector('.fv-path').disabled = !live;
+      pane.querySelector('.fv-path').disabled = pane.querySelector('.fv-hist').disabled = !live;
       pane.querySelector('.fv-addr').classList.toggle('disabled', !live);
       for (const b of pane.querySelectorAll('.fv-crumbs button')) b.disabled = !live;
       if (!live && !pane.querySelector('.fv-path').hidden) fvEndEdit(side);
@@ -4860,7 +4861,7 @@ const nt = (() => {
     fvEnqueue(tab, side, [e.name]);
   }
 
-  // ---- 내 PC 최근 폴더 ----
+  // ---- 최근 폴더: 내 PC는 모든 탭이 함께, 서버는 접속마다 따로 ----
   async function fvLoadLocalHist() {
     if (fvLocalHist !== null || !apiReady) return;
     try {
@@ -4874,14 +4875,32 @@ const nt = (() => {
       if (r && Array.isArray(r.items)) fvLocalHist = r.items.map(String);
     } catch (_) { /* 기록을 못 남겨도 목록 열기에는 영향 없음 */ }
   }
-  async function fvShowLocalHist() {
+  // 저장하지 않은 접속(빠른 접속)의 목록은 저장하지 않고 탭이 열려 있는 동안만 기억한다.
+  async function fvRememberRemote(tab, path) {
+    const st = fvState(tab.sid).remote;
+    st.hist = [path, ...(st.hist || []).filter((p) => p !== path)].slice(0, 10);
+    if (!tab.connId) return;
+    try { await api().add_remote_history(tab.connId, path); } catch (_) { /* 기록을 못 남겨도 목록 열기에는 영향 없음 */ }
+  }
+  async function fvRemoteHist(tab) {
+    if (tab.connId) {
+      try {
+        const r = await api().get_remote_history(tab.connId);
+        if (r && r.ok && Array.isArray(r.items)) return r.items.map(String);
+      } catch (_) { /* 아래의 탭 기록을 쓴다 */ }
+    }
+    return fvState(tab.sid).remote.hist || [];
+  }
+  async function fvShowHist(side) {
     const tab = fvTab();
-    if (!tab) return;
-    await fvLoadLocalHist();
-    const box = fvPane('local').querySelector('.fv-addr');
-    const cur = fvState(tab.sid).local.path;
-    const items = (fvLocalHist || []).map((p) => ({
-      label: p, key: p === cur ? T('현재') : '', run: () => { const t = fvTab(); if (t) fvLoad(t.sid, 'local', p); fvFocusList('local'); },
+    if (!tab || (side === 'remote' && tab.closed)) return;
+    if (side === 'local') await fvLoadLocalHist();
+    const paths = side === 'local' ? fvLocalHist || [] : await fvRemoteHist(tab);
+    if (fvTab() !== tab) return;   // 읽는 사이 다른 탭으로 옮겼으면 다른 서버의 목록을 띄우지 않는다
+    const box = fvPane(side).querySelector('.fv-addr');
+    const cur = fvState(tab.sid)[side].path;
+    const items = paths.map((p) => ({
+      label: p, key: p === cur ? T('현재') : '', run: () => { if (fvTab() === tab) { fvLoad(tab.sid, side, p); fvFocusList(side); } },
     }));
     if (!items.length) items.push({ label: T('최근에 연 폴더가 없습니다'), disabled: true, run: () => {} });
     const r = box.getBoundingClientRect();
@@ -7405,7 +7424,7 @@ const nt = (() => {
     const pathInput = pane.querySelector('.fv-path');
     pathInput.addEventListener('keydown', (e) => {
       if (e.isComposing) return;
-      if (side === 'local' && e.altKey && e.key === 'ArrowDown') { e.preventDefault(); fvShowLocalHist(); return; }
+      if (e.altKey && e.key === 'ArrowDown') { e.preventDefault(); fvShowHist(side); return; }
       if (e.key === 'Escape') {
         // 입력만 취소한다(AI 멈추기 등 앱 전체의 Esc로 넘기지 않음)
         e.preventDefault();
@@ -7444,7 +7463,7 @@ const nt = (() => {
       th.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); run(); } });
     }
     pane.querySelector('.fv-up').addEventListener('click', () => fvGoUp(side));
-    if (side === 'local') pane.querySelector('.fv-hist').addEventListener('click', () => fvShowLocalHist());
+    pane.querySelector('.fv-hist').addEventListener('click', () => fvShowHist(side));
     pane.querySelector('.fv-analyze').addEventListener('click', () => { const tab = fvTab(); if (tab) fvAnalyze(tab, side); });
     pane.querySelector('.fv-send').addEventListener('click', () => {
       const tab = fvTab();

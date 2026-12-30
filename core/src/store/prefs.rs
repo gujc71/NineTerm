@@ -161,6 +161,11 @@ pub fn auto_key(id: i64) -> String {
     format!("ui.auto.{id}")
 }
 
+/// 파일 탭 서버 칸에서 최근에 연 폴더. 접속마다 따로 두고 접속을 지울 때 함께 지운다.
+pub fn remote_history_key(id: i64) -> String {
+    format!("ui.remote_history.{id}")
+}
+
 /// Windows Terminal의 색 구성표와 같은 이름을 쓴다.
 const COLORS: [&str; 20] = [
     "background", "foreground", "cursorColor", "selectionBackground", "black", "red", "green", "yellow", "blue",

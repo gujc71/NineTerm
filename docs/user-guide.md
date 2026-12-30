@@ -339,7 +339,7 @@ Transfers you make yourself do not ask for approval and run one at a time. You a
 - Double-click a folder or press Enter to open it. Use **↑** or Backspace to go to the parent folder.
 - Click a folder name in the path to go to that folder, or click `›` to list the folders inside it.
 - Click an empty area of the path or press `Ctrl+L` to type a path.
-- **▾** in the My PC pane has the 10 most recently opened folders.
+- **▾** next to the path has the 10 most recently opened folders. The server pane keeps a separate list for each connection; for unsaved connections the list is gone when you close the tab.
 - **Terminal folder** goes to the terminal's current folder (bash and zsh with command tracking on). You can have it follow automatically in Settings.
 - Click a column heading to sort, and drag a column border to change its width.
 

@@ -46,7 +46,8 @@ const MAX_SECRET_CHARS: usize = 4096;
 const WINDOW_KEY: &str = "ui.window";
 /// 파일 탭 내 PC 칸의 최근 폴더(사용자 화면 전용, AI에 보내지 않음). 최근 것이 앞.
 const LOCAL_HISTORY_KEY: &str = "ui.local_history";
-const LOCAL_HISTORY_MAX: usize = 10;
+/// 내 PC 칸과 서버 칸(접속마다 따로)에 남기는 최근 폴더 수
+const HISTORY_MAX: usize = 10;
 /// 거쳐 갈 수 있는 서버 수
 const MAX_JUMPS: usize = 5;
 const KEEP_ALIVE: i64 = 60;
@@ -62,7 +63,7 @@ fn telnet_warning_msg() -> &'static str {
 }
 
 /// JS가 부를 수 있는 이름 전부. 창 쪽에서 이 목록 밖의 이름은 보내지 않는다.
-pub const METHODS: [&str; 84] = [
+pub const METHODS: [&str; 86] = [
     "answer_auth", "list_host_keys", "remove_host_key", "forget_host_key", "list_serial_ports", "set_conn_group",
     "import_scan", "import_save", "export_connections", "log_start", "log_stop", "tunnel_list", "tunnel_add",
     "tunnel_set", "tunnel_remove", "rename_group",
@@ -71,7 +72,7 @@ pub const METHODS: [&str; 84] = [
     "resize", "ack", "apply_shell_marks", "disconnect", "get_ai_settings", "save_ai_settings", "ai_consent", "ai_start",
     "ai_approve", "ai_secret", "ai_reject", "ai_answer", "ai_stop", "ai_interrupt", "transfer_stop", "ai_set_auto", "ai_mask", "ai_chat_list", "ai_chat_new",
     "ai_chat_open", "ai_chat_delete", "ai_skill_list", "ai_skill_save", "ai_skill_set_enabled", "ai_skill_delete", "ai_skill_import",
-    "get_ui_prefs", "save_ui_prefs", "get_local_history", "add_local_history", "list_audit", "exit_app",
+    "get_ui_prefs", "save_ui_prefs", "get_local_history", "add_local_history", "get_remote_history", "add_remote_history", "list_audit", "exit_app",
     "view_file", "pick_folder", "read_guide", "save_guide", "pick_guide_file", "user_upload",
     "user_download", "remote_list", "user_delete_remote", "user_delete_local", "local_list", "pick_upload_file",
     "pick_key_file", "preview_zoom", "preview_theme", "list_fonts", "save_conn_ui", "user_tree", "user_view", "user_file_op",
@@ -457,6 +458,8 @@ impl Bridge {
             "host_save_window" => return json!(self.db.set_settings([(WINDOW_KEY, next().to_string())]).is_ok()),
             "get_local_history" => return json!({"ok": true, "items": self.local_history()}),
             "add_local_history" => return self.add_local_history(&next()),
+            "get_remote_history" => return self.get_remote_history(&next()),
+            "add_remote_history" => return self.add_remote_history(&next(), &next()),
             "list_audit" => {
                 let r = self.db.audit_list(300).and_then(|a| Ok(json!({"ok": true, "items": a, "transfers": self.db.transfer_list(300)?})));
                 return or_fail(method, tr("감사 기록을 읽지 못했습니다.", "Could not read the audit log."), r);
@@ -1216,9 +1219,13 @@ impl Bridge {
     }
 
     fn local_history(&self) -> Vec<String> {
-        let raw = self.db.get_settings().ok().and_then(|s| s.get(LOCAL_HISTORY_KEY).cloned()).unwrap_or_default();
+        self.history(LOCAL_HISTORY_KEY)
+    }
+
+    fn history(&self, key: &str) -> Vec<String> {
+        let raw = self.db.get_settings().ok().and_then(|mut s| s.remove(key)).unwrap_or_default();
         let items: Vec<Value> = serde_json::from_str(&raw).unwrap_or_default();
-        items.iter().filter_map(|v| v.as_str().map(str::to_string)).take(LOCAL_HISTORY_MAX).collect()
+        items.iter().filter_map(|v| v.as_str().map(str::to_string)).take(HISTORY_MAX).collect()
     }
 
     /// 내 PC 칸에서 연 폴더를 최근 목록 맨 앞에 넣는다(같은 폴더는 대소문자 무시하고 하나만).
@@ -1229,8 +1236,28 @@ impl Bridge {
         let norm = |p: &str| p.to_lowercase().replace('/', "\\");
         let mut items = vec![path.to_string()];
         items.extend(old.into_iter().filter(|p| norm(p) != norm(path)));
-        items.truncate(LOCAL_HISTORY_MAX);
+        items.truncate(HISTORY_MAX);
         let saved = self.db.set_settings([(LOCAL_HISTORY_KEY, json!(items).to_string())]).is_ok();
+        json!({"ok": saved, "items": items})
+    }
+
+    /// 파일 탭 서버 칸의 최근 폴더(사용자 화면 전용, AI에 보내지 않음). 저장된 접속만 남긴다.
+    fn get_remote_history(&self, id: &Value) -> Value {
+        let Some(id) = self.profile(id).and_then(|p| p.id) else { return fail(no_conn_msg()) };
+        json!({"ok": true, "items": self.history(&prefs::remote_history_key(id))})
+    }
+
+    /// 서버 칸에서 연 폴더를 그 접속의 최근 목록 맨 앞에 넣는다(서버 경로는 대소문자를 구분한다).
+    fn add_remote_history(&self, id: &Value, path: &Value) -> Value {
+        let Some(id) = self.profile(id).and_then(|p| p.id) else { return fail(no_conn_msg()) };
+        let key = prefs::remote_history_key(id);
+        let old = self.history(&key);
+        let ok = |p: &&str| p.starts_with('/') && clen(p) <= 4096 && !p.chars().any(char::is_control);
+        let Some(path) = path.as_str().filter(ok) else { return json!({"ok": false, "items": old}) };
+        let mut items = vec![path.to_string()];
+        items.extend(old.into_iter().filter(|p| p != path));
+        items.truncate(HISTORY_MAX);
+        let saved = self.db.set_settings([(key, json!(items).to_string())]).is_ok();
         json!({"ok": saved, "items": items})
     }
 
