@@ -179,6 +179,31 @@ fn openai_and_ollama() {
     });
 }
 
+/// Magnitude: 키 없이도 되고, 저장한 키가 있으면(다른 PC의 서버) 그 키를 보낸다
+#[test]
+fn magnitude() {
+    run_real(async {
+        for (key, auth) in [("", "bearer magnitude"), ("net-key", "bearer net-key")] {
+            let msg = json!({"role": "assistant", "content": "답", "tool_calls": [
+                {"id": "c1", "type": "function", "function": {"name": "read_screen", "arguments": "{\"lines\":3}"}}]});
+            let ok = json!({"choices": [{"finish_reason": "tool_calls", "message": msg}]});
+            let (url, got) = server(vec![(200, ok), (401, json!({}))]).await;
+            let cfg = AiConfig { base_url: format!("{url}/inference/v1"), ..AiConfig::new("magnitude", "gemma-4-e4b-it-qat:gguf:q4") };
+            let p = make_provider(&cfg, key).unwrap();
+            let t = p.complete("s", &log(), &tools_for(Allow::default())).await.unwrap();
+            assert_eq!((t.text.as_str(), &t.calls[0].args), ("답", &json!({"lines": 3})));
+            let e = p.complete("s", &log(), &[]).await.unwrap_err().0;
+            assert!(e.starts_with("Magnitude") && !e.contains("net-key"), "{e}");
+            let g = got.borrow();
+            let (h, b) = &g[0];
+            assert!(h.starts_with("post /inference/v1/chat/completions ") && h.contains(auth), "{h}");
+            assert_eq!(b["model"], "gemma-4-e4b-it-qat:gguf:q4");
+            assert!(b.get("reasoning_effort").is_none());
+        }
+    });
+    assert_eq!(OpenAi::new(AiConfig::new("magnitude", "m"), "").unwrap().url, "http://127.0.0.1:10100/inference/v1/chat/completions");
+}
+
 /// EXAONE: OpenAI 형식에 추론 강도를 넣고, 추론 글은 답에 섞지 않으며, 이미지는 보내지 않는다
 #[test]
 fn exaone() {

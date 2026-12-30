@@ -677,6 +677,10 @@ const NT_EN = {
       '{0} (default)',
     '최대 (느림)':
       'Max (slower)',
+    'Magnitude 앱에서 모델을 먼저 받은 뒤 모델 ID를 그대로 입력하세요(표시 이름은 안 됩니다). ID는 웹 브라우저에서 서버 주소 뒤에 /models를 붙여 열면 보입니다. API 키는 다른 PC의 Magnitude에 접속할 때만 필요합니다.':
+      'Download a model in the Magnitude app first, then enter its exact model ID (display names are not accepted). To see the IDs, open the server address followed by /models in a web browser. An API key is needed only to connect to Magnitude on another PC.',
+    'Magnitude의 모델 ID':
+      'Model ID in Magnitude',
     'Ollama에 설치한 모델 이름':
       'Name of a model installed in Ollama',
     '비우면 기본 주소':
@@ -2125,8 +2129,8 @@ const NT_EN = {
       'Ctrl+Shift+F / K / E',
     '터미널에서 찾기 / 접속 찾기 / 나란히 보기 (바꾸기: 설정 > 단축키)':
       'Find in terminal / find connections / side by side (change in Settings > Shortcuts)',
-    'Claude, OpenAI, Gemini, LG EXAONE, Upstage Solar, Ollama(로컬 모델) 중 선택, 이미지 붙여넣기, 채팅 기록':
-      'Choose Claude, OpenAI, Gemini, LG EXAONE, Upstage Solar or Ollama (local models), paste images, chat history',
+    'Claude, OpenAI, Gemini, LG EXAONE, Upstage Solar, Ollama·Magnitude(로컬 모델) 중 선택, 이미지 붙여넣기, 채팅 기록':
+      'Choose Claude, OpenAI, Gemini, LG EXAONE, Upstage Solar, or Ollama and Magnitude (local models), paste images, chat history',
     '승인 방식':
       'Approval',
     '기본은 모두 직접 승인. 자동 승인(Auto)을 켜면 경고 없는 명령과 정해진 sudo 조회는 바로 실행하고, rm·sudo 변경 등 경고 명령과 AI의 파일 전송은 계속 물음':

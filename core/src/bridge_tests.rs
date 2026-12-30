@@ -766,6 +766,28 @@ fn settings_validation() {
     });
 }
 
+/// Magnitude는 키 없이 시작할 수 있고, 저장한 키는 요청에 쓰인다
+#[test]
+fn magnitude_key_is_optional() {
+    run(async {
+        let e = Env::new();
+        let shown = |r: &Value| r["settings"]["providers"].as_array().unwrap().iter().find(|p| p["id"] == "magnitude").unwrap().clone();
+        let m = shown(&e.ok("save_ai_settings", json!([{"provider": "magnitude", "model": "m"}])).await);
+        assert_eq!((&m["needsKey"], &m["keyOptional"], &m["hasKey"]), (&json!(false), &json!(true), &json!(false)));
+        e.ok("ai_consent", json!(["magnitude"])).await;
+        let t = e.connect(json!({})).await;
+        e.ok("ai_start", json!([t.sid, "디스크 확인"])).await;
+        t.idle(1).await;
+        assert_eq!(e.configs.borrow()[0].1, "");
+        let r = e.ok("save_ai_settings", json!([{"provider": "magnitude", "model": "m", "apiKey": API_KEY}])).await;
+        assert_eq!(shown(&r)["hasKey"], true);
+        assert!(!r.to_string().contains(API_KEY));
+        e.ok("ai_start", json!([t.sid, "다시"])).await;
+        t.idle(1).await;
+        assert_eq!(e.configs.borrow().last().unwrap().1, API_KEY);
+    });
+}
+
 #[test]
 fn exaone_effort_is_saved_and_images_are_refused() {
     run(async {

@@ -22,7 +22,7 @@ use serde_json::{json, Value};
 use crate::lang::tr;
 use super::agent::{Agent, AgentHost, FileContext, Limits};
 use super::provider::{
-    efforts, supports_images, default_model, default_url, label, needs_key, suggested_models, AiConfig, ProviderError, ProviderFactory, PROVIDERS,
+    efforts, supports_images, default_model, default_url, key_optional, label, needs_key, suggested_models, AiConfig, ProviderError, ProviderFactory, PROVIDERS,
 };
 use super::redact::{redact, redact_value, notice_msg};
 use super::skills::{self, Skill, MAX_IMPORT_BYTES, MAX_SKILLS};
@@ -365,7 +365,7 @@ impl AiService {
             .iter()
             .map(|p| {
                 json!({
-                    "id": p, "label": label(p), "needsKey": needs_key(p), "model": get("model", p, default_model(p)),
+                    "id": p, "label": label(p), "needsKey": needs_key(p), "keyOptional": key_optional(p), "model": get("model", p, default_model(p)),
                     "baseUrl": get("base_url", p, default_url(p)), "suggested": suggested_models(p), "hasKey": self.keys.has(p),
                     "consented": get("consent", p, "") == "1",
                     "efforts": efforts(p), "effort": effort_of(p, s.get(&format!("effort.{p}"))),

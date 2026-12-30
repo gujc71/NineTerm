@@ -18,7 +18,7 @@
 | **터미널** | SSH·텔넷·시리얼, 여러 탭과 화면 분할, 찾기, 단어 강조, 세션 로그, 다시 접속, 접속별 글꼴·색·이름표(예: 운영) |
 | **접속** | 폴더와 찾기, 빠른 접속, 점프 호스트, SSH 에이전트, 추가 인증(OTP), SSH 터널, OpenSSH·PuTTY·MobaXterm에서 가져오기 |
 | **반복 작업** | 자주 쓰는 명령, 나란히 보는 터미널에 동시 입력(사용자만, AI는 쓸 수 없음) |
-| **AI** | Claude, OpenAI, Gemini, LG EXAONE, Upstage Solar, Ollama(로컬 모델) 중 선택, 이미지 붙여넣기, 채팅 기록 |
+| **AI** | Claude, OpenAI, Gemini, LG EXAONE, Upstage Solar, Ollama·Magnitude(로컬 모델) 중 선택, 이미지 붙여넣기, 채팅 기록 |
 | **승인 방식** | 기본은 모두 직접 승인. 자동 승인(Auto)을 켜면 경고 없는 명령과 정해진 sudo 조회는 바로 실행하고, `rm`·`sudo` 변경 등 경고 명령과 AI의 파일 전송은 계속 물음 |
 | **대화형 명령** | `[Y/n]` 같은 질문이나 `nc`·`telnet` 접속에서 AI가 다음 입력을 제안 |
 | **SFTP** | 내 PC와 서버를 나란히 보며 전송·삭제·권한 변경, 폴더째 전송, 탐색기에서 끌어다 놓기 |
@@ -102,7 +102,7 @@ cargo build --release -p nineterm        # target\release\NineTerm.exe 생성
 
 ## 사용한 라이브러리
 
-tauri, russh, anthropic(Claude 공식 SDK), reqwest(OpenAI·Gemini·EXAONE·업스테이지·Ollama), rusqlite, rfd, tokio, xterm.js, @xterm/addon-fit, CodeMirror 6 등. 정확한 버전은 [Cargo.lock](Cargo.lock)과 [web/vendor/VERSIONS.txt](web/vendor/VERSIONS.txt)에 있습니다.
+tauri, russh, anthropic(Claude 공식 SDK), reqwest(OpenAI·Gemini·EXAONE·업스테이지·Ollama·Magnitude), rusqlite, rfd, tokio, xterm.js, @xterm/addon-fit, CodeMirror 6 등. 정확한 버전은 [Cargo.lock](Cargo.lock)과 [web/vendor/VERSIONS.txt](web/vendor/VERSIONS.txt)에 있습니다.
 
 라이선스 목록과 원문은 [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt)에 있습니다(`cargo run -p xtask`로 생성).
 

@@ -163,12 +163,13 @@ The AI does not use a separate connection. Commands you approve are typed and ru
 
 Click the gear at the top of the AI panel.
 
-- **AI provider:** Anthropic Claude, OpenAI, Google Gemini, LG EXAONE, Upstage Solar, Ollama (local models on your PC or a company server)
+- **AI provider:** Anthropic Claude, OpenAI, Google Gemini, LG EXAONE, Upstage Solar, Ollama and Magnitude (local models on your PC or a company server)
 - **Model:** Choose from the ▾ list or type a name. For Ollama, download the model first with `ollama pull <model>`.
-- **API key:** Enter it only in this dialog. It is stored in Windows Credential Manager, and keys in environment variables are not read. Ollama does not need a key.
+- **API key:** Enter it only in this dialog. It is stored in Windows Credential Manager, and keys in environment variables are not read. Ollama does not need a key, and Magnitude needs one only to connect to a server on another PC.
 - **Server address:** The default for Ollama is `http://localhost:11434/v1`. Change this for OpenAI-compatible servers too.
 - **LG EXAONE:** Uses the model `k-exaone` with an API key issued on the EXAONE platform. You can choose the reasoning effort (low, high, max); higher is slower. It cannot read images. As of December 2026, LG's terms allow non-commercial use only and keys expire after 30 days. Check your training consent on the platform before use.
 - **Upstage Solar:** Uses `solar-pro-4` (default) or `solar-mini-4-5` with an API key issued in the Upstage console. You can choose the reasoning effort (off, low, medium, high); higher is slower. It cannot read images. Do not use models whose names end in `-contributor`: Upstage stores what you send for one year and uses it for training.
+- **Magnitude:** An inference server that runs models on your PC. Start the Magnitude app, download a model, and enter its exact model ID (for example `gemma-4-e4b-it-qat:gguf:q4`; display names are not accepted). To see the IDs, open `http://127.0.0.1:10100/inference/v1/models` in a web browser. The default server address is `http://127.0.0.1:10100/inference/v1`. To use Magnitude on another PC, turn on Network access there, then enter its server address and API key. The first request can take longer because the model has to load; if it times out, increase the request timeout. Whether images can be read depends on the model.
 - **Limits:** Maximum commands per task (default 20), output length sent to the AI, request timeout, conversation length, download size (default 100 MB), analysis time (default 600 seconds)
 
 The first time you use a provider, you are told that **screen contents, command results and your requests are sent to the AI provider**. The AI starts only after you agree.
@@ -623,7 +624,7 @@ Shortcuts marked `*` can be changed in **Settings > Keyboard shortcuts**.
 
 | Symptom | Solution |
 |---|---|
-| API key or connection errors | Save the key again in AI settings. For Ollama, check that it is running and that the model has been downloaded. |
+| API key or connection errors | Save the key again in AI settings. For Ollama and Magnitude, check that it is running and that the model has been downloaded. |
 | "The AI task was stopped because it timed out" | A command did not finish after three waits. It may still be running, so make a new request after it finishes, or stop it with `Ctrl+C`. |
 | "Could not determine whether the command finished" | Check the result on the screen, then make a new request that says what happened. |
 | "Not run · the shell did not accept the command" | The shell did not run the command, for example because of a syntax error. The AI proposes a corrected command, so you do not need to do anything. |

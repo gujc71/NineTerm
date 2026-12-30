@@ -3,7 +3,7 @@
 //! 대화는 제공사와 무관한 기록(Entry 목록)으로 들고 있고, 요청할 때마다 각 제공사 형식으로 바꾼다.
 //! - Claude와 Gemini는 응답의 thinking 블록/서명을 그대로 돌려보내야 하므로, 응답 원본(native)을
 //!   메모리에만 두고 다시 보낸다. 대화를 줄일 때는 원본을 버리고 기록에서 다시 만든다.
-//! - Claude는 공식 anthropic 크레이트로, 공식 Rust SDK가 없는 OpenAI·Gemini·EXAONE·업스테이지는 HTTP로 부른다.
+//! - Claude는 공식 anthropic 크레이트로, 공식 Rust SDK가 없는 OpenAI·Gemini·EXAONE·업스테이지·Ollama·Magnitude는 HTTP로 부른다.
 //! - API 키는 호출하는 쪽이 자격 증명 관리자에서 꺼내 넘긴다. 키가 없으면 환경 변수 등으로 몰래 대신하지 않는다.
 //! - 오류 메시지에 키나 요청 내용을 넣지 않는다.
 
@@ -20,8 +20,10 @@ use crate::lang::tr;
 use super::tools::ToolSpec;
 use crate::util::head;
 
-pub const PROVIDERS: [&str; 6] = ["anthropic", "openai", "gemini", "exaone", "upstage", "ollama"];
+pub const PROVIDERS: [&str; 7] = ["anthropic", "openai", "gemini", "exaone", "upstage", "ollama", "magnitude"];
 pub const DEFAULT_OLLAMA_URL: &str = "http://localhost:11434/v1";
+/// Magnitude(docs.magnitude.dev): 내 PC에서 모델을 돌리는 추론 서버. OpenAI 호환 주소를 쓴다
+pub const MAGNITUDE_URL: &str = "http://127.0.0.1:10100/inference/v1";
 pub const EXAONE_URL: &str = "https://api.exaone.ai/v1";
 pub const UPSTAGE_URL: &str = "https://api.upstage.ai/v1";
 const OPENAI_URL: &str = "https://api.openai.com/v1";
@@ -34,6 +36,7 @@ pub fn label(provider: &str) -> &'static str {
         "gemini" => "Google Gemini",
         "exaone" => "LG EXAONE",
         "upstage" => "Upstage Solar",
+        "magnitude" => "Magnitude",
         _ => "Ollama",
     }
 }
@@ -50,6 +53,7 @@ pub fn default_model(provider: &str) -> &'static str {
 pub fn default_url(provider: &str) -> &'static str {
     match provider {
         "ollama" => DEFAULT_OLLAMA_URL,
+        "magnitude" => MAGNITUDE_URL,
         "exaone" => EXAONE_URL,
         "upstage" => UPSTAGE_URL,
         _ => "",
@@ -76,6 +80,7 @@ pub fn supports_images(provider: &str) -> bool {
 /// OpenAI는 이 앱이 쓰는 Chat Completions + 함수 호출이 되는 모델만 넣었다.
 /// 업스테이지의 `-contributor` 모델은 요청을 저장해 학습에 쓰므로 넣지 않는다.
 /// Ollama는 도구 호출을 지원하는 널리 쓰이는 모델이며, 먼저 `ollama pull <이름>`으로 받아야 한다.
+/// Magnitude의 모델 ID는 받은 모델에 따라 다르다. 공식 문서의 예시 하나만 넣는다.
 pub fn suggested_models(provider: &str) -> &'static [&'static str] {
     match provider {
         "anthropic" => &["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2"],
@@ -83,12 +88,23 @@ pub fn suggested_models(provider: &str) -> &'static [&'static str] {
         "gemini" => &["gemini-4-carbon", "gemini-4-neon", "gemini-helium", "gemini-3.5-flash-lite"],
         "exaone" => &["k-exaone"],
         "upstage" => &["solar-pro-4", "solar-mini-4-5"],
+        "magnitude" => &["gemma-4-e4b-it-qat:gguf:q4"],
         _ => &["qwen3:14b", "qwen3:8b", "llama3.1:8b", "llama3.2"],
     }
 }
 
 pub fn needs_key(provider: &str) -> bool {
-    provider != "ollama"
+    !is_local(provider)
+}
+
+/// 키 없이도 쓰지만 저장하면 함께 보내는 제공사. Magnitude는 다른 PC에서 접속할 때만 키를 확인한다.
+pub fn key_optional(provider: &str) -> bool {
+    provider == "magnitude"
+}
+
+/// 사용자가 직접 띄운 추론 서버인지
+fn is_local(provider: &str) -> bool {
+    matches!(provider, "ollama" | "magnitude")
 }
 
 /// 거절 시 다른 모델로 이어 가는 서버 쪽 대체 기능을 지원하는 Claude 모델
@@ -387,27 +403,28 @@ fn http_client(cfg: &AiConfig) -> Result<reqwest::Client, ProviderError> {
         .map_err(|_| ProviderError(tr("AI 연결을 준비하지 못했습니다.", "Could not prepare the AI connection.").into()))
 }
 
-// ---------------------------------------------------------------- OpenAI / EXAONE / Upstage / Ollama
+// ---------------------------------------------------------------- OpenAI / EXAONE / Upstage / Ollama / Magnitude
 
-/// OpenAI Chat Completions. EXAONE, 업스테이지, Ollama도 OpenAI 호환 주소(/v1)로 같은 형식을 쓴다.
+/// OpenAI Chat Completions. EXAONE, 업스테이지, Ollama, Magnitude도 OpenAI 호환 주소로 같은 형식을 쓴다.
 pub struct OpenAi {
     cfg: AiConfig,
     key: String,
     url: String,
-    ollama: bool,
+    local: bool,
     client: reqwest::Client,
 }
 
 impl OpenAi {
     fn new(cfg: AiConfig, key: &str) -> Result<Self, ProviderError> {
-        let ollama = cfg.provider == "ollama";
+        let local = is_local(&cfg.provider);
         let default = Some(default_url(&cfg.provider)).filter(|u| !u.is_empty()).unwrap_or(OPENAI_URL);
         let base = if cfg.base_url.is_empty() { default } else { &cfg.base_url };
         Ok(OpenAi {
             url: format!("{}/chat/completions", base.trim_end_matches('/')),
-            key: if key.is_empty() && ollama { "ollama" } else { key }.to_string(),
+            // 로컬 서버는 키를 확인하지 않는다. 아무 값이나 넣는다
+            key: if key.is_empty() && local { &cfg.provider } else { key }.to_string(),
             client: http_client(&cfg)?,
-            ollama,
+            local,
             cfg,
         })
     }
@@ -470,7 +487,7 @@ impl Provider for OpenAi {
             body["reasoning_effort"] = self.cfg.effort.as_str().into();
         }
         let auth = format!("Bearer {}", self.key);
-        let r = post_json(&self.client, &self.url, &[("authorization", &auth)], &body, if self.ollama { 0 } else { 2 }).await;
+        let r = post_json(&self.client, &self.url, &[("authorization", &auth)], &body, if self.local { 0 } else { 2 }).await;
         let r = r.map_err(|e| {
             ProviderError(match e {
                 HttpError::Status(c, m) => match c.as_u16() {
